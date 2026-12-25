@@ -26,6 +26,11 @@ import (
 
 // The test binary doubles as a fake Java when FAKE_JAVA is set.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == guardArg {
+		runGuard()
+		return
+	}
+	testHelper()
 	if mode := os.Getenv("FAKE_JAVA"); mode != "" {
 		fakeJava(mode, os.Getenv("FAKE_PORT"))
 		return

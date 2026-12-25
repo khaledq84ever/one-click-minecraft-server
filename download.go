@@ -196,7 +196,7 @@ func download(ctx context.Context, what, rawURL, dest string, size int64, algo, 
 		if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, sum) {
 			return errors.New("the downloaded file does not match its checksum")
 		}
-		if err := os.Rename(part, dest); err != nil {
+		if err := rename(part, dest); err != nil {
 			return permanentError{err}
 		}
 		return nil

@@ -3,25 +3,42 @@
 Run the official Minecraft Java server on your own PC. One program, nothing to
 install first: it downloads the server from Mojang and a private copy of Java.
 
-**Status: step 3 of 7.** It downloads, starts, saves and stops a real server, finds
-your public IP, and tests from the internet whether friends can reach it. It does
-**not** yet open your router or firewall for you. The full plan is in
-[PROMPT.md](PROMPT.md), and what has been tested is in [TESTING.md](TESTING.md).
+**Status: in development.** It runs a real server on Windows and Linux, finds your
+public IP, and tests from the internet whether friends can reach it. It does **not**
+yet open your router or firewall for you. The plan is in [PROMPT.md](PROMPT.md), and
+what has been tested is in [TESTING.md](TESTING.md).
 
-## Use it
+## Use it on Windows
 
-There are no ready-made downloads yet. With [Go](https://go.dev/dl/) 1.25 or newer:
+1. Get `OneClickMinecraftServer.exe` (Windows 10 or 11). Until there is a release: open
+   the [latest test run](https://github.com/khaledq84ever/one-click-minecraft-server/actions?query=branch%3Amain),
+   download **OneClickMinecraftServer-windows** under "Artifacts", and unzip it. You
+   must be signed in to GitHub. PCs with an ARM processor use the `-arm64` file.
+2. Double-click it. Windows may show "Windows protected your PC", because the program
+   is not signed. If the file came from this page, choose **More info**, then **Run
+   anyway**. You can compare it with `SHA256SUMS.txt` first
+   (`certutil -hashfile OneClickMinecraftServer.exe SHA256`). Keep your antivirus on.
+3. Type `y` if you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
+4. If Windows asks whether Java may use the network, tick both boxes and choose **Allow**.
+5. When "SERVER IS RUNNING" appears, let yourself in by typing
+   `whitelist add YOUR_NAME`, then join `localhost` in Minecraft.
+
+To stop, type `stop`, press Ctrl+C, or close the window. All of them save the world.
+
+If your Windows user name has non-English letters, everything is kept in
+`C:\OneClickMinecraft`, because Java cannot run from such a folder.
+
+## Use it on Linux
+
+With [Go](https://go.dev/dl/) 1.25 or newer:
 
 ```bash
 go build -o one-click-minecraft-server .
 ./one-click-minecraft-server
 ```
 
-It asks once if you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
-When "SERVER IS RUNNING" appears, join `localhost` in Minecraft.
-
-The whitelist is on by default in Minecraft 26.4.1, so let yourself in first by
-typing this in the server window: `whitelist add YOUR_NAME`
+It asks once about the EULA. The whitelist is on by default in Minecraft 26.4.1, so
+type `whitelist add YOUR_NAME` before you join.
 
 Type `stop` or press Ctrl+C to save and close.
 
@@ -65,10 +82,12 @@ Anyone you give the address to knows your home IP. Keep the whitelist on.
 ## Develop
 
 ```bash
-go test ./...                              # offline, a few seconds
-scripts/realtest.sh BINARY WORKDIR [PORT]  # real download and boot, about a minute
-EXPECT_PUBLIC=1 scripts/realtest.sh ...    # also needs an "OK" from the internet
+go test ./...                             # offline, a few seconds
+go test -tags real -run Real -v .         # official server, about a minute (see real_test.go)
+scripts/build.sh                          # Windows programs into dist/
 ```
+
+GitHub runs the first two on Windows and Linux for every push.
 
 There are no dependencies besides the Go standard library.
 

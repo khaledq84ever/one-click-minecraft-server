@@ -4,10 +4,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 )
-
-func setProcAttrs(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
 // macOS has no simple "available" figure, so assume half of the memory is free.
 func memoryMB() (total, avail int, err error) {

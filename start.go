@@ -9,8 +9,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,6 +27,9 @@ type state struct {
 }
 
 func cmdStart(ctx context.Context, o options) error {
+	if err := checkDataDir(o.dir); err != nil {
+		return err
+	}
 	serverDir := filepath.Join(o.dir, "server")
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
 		return fmt.Errorf("cannot create the data folder: %w. Choose another with --dir", err)
@@ -39,10 +44,10 @@ func cmdStart(ctx context.Context, o options) error {
 
 	fmt.Println("One Click Minecraft Server", version)
 	fmt.Println("Folder:", o.dir)
-	if os.Geteuid() == 0 {
-		fmt.Println("WARNING: running as root. A normal user account is safer for a public server.")
+	if isAdmin() {
+		fmt.Println("WARNING: running as administrator (root). A normal user account is safer for a public server.")
 	}
-	input := readLines(os.Stdin)
+	input := consoleInput()
 
 	if err := ensureEULA(ctx, serverDir, o.acceptEULA, input); err != nil {
 		return err
@@ -79,27 +84,33 @@ func cmdStart(ctx context.Context, o options) error {
 	if !o.noTest {
 		fmt.Println(outsideNotice)
 	}
+	if _, err := os.Stat(filepath.Join(serverDir, "logs")); err != nil && runtime.GOOS == "windows" {
+		fmt.Println("Windows may ask if Java can use the network. Tick both boxes and choose Allow, or friends cannot join.")
+	}
 	fmt.Printf("Starting Minecraft %s on port %d with %d MB of memory...\n", st.Minecraft, port, ram)
 	return runServer(ctx, runConfig{
 		dataDir: o.dir, serverDir: serverDir, port: port, version: st.Minecraft,
-		bin:   java,
-		args:  []string{"-Xms512M", fmt.Sprintf("-Xmx%dM", ram), "-jar", "server.jar", "nogui"},
+		bin: java,
+		args: []string{"-Xms512M", fmt.Sprintf("-Xmx%dM", ram),
+			"-Dstdin.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+			"-jar", "server.jar", "nogui"},
 		input: input, stopTimeout: 3 * time.Minute, pingTimeout: 30 * time.Second,
 		detect: detectNetwork, outsideTest: !o.noTest,
 	})
 }
 
-func readLines(f *os.File) <-chan string {
+// consoleInput is shared: only one reader may own the keyboard.
+var consoleInput = sync.OnceValue(func() <-chan string {
 	ch := make(chan string)
 	go func() {
 		defer close(ch)
-		sc := bufio.NewScanner(f)
+		sc := bufio.NewScanner(os.Stdin)
 		for sc.Scan() {
 			ch <- sc.Text()
 		}
 	}()
 	return ch
-}
+})
 
 // ask returns the typed line, or ok=false when there is no input to read.
 func ask(ctx context.Context, input <-chan string, question string) (answer string, ok bool, err error) {
@@ -110,6 +121,11 @@ func ask(ctx context.Context, input <-chan string, question string) (answer stri
 	case line, open := <-input:
 		if !open {
 			fmt.Println()
+			select { // Ctrl+C also ends the input on Windows
+			case <-ctx.Done():
+				return "", false, ctx.Err()
+			case <-time.After(200 * time.Millisecond):
+			}
 		}
 		return strings.ToLower(strings.TrimSpace(line)), open, nil
 	}

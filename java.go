@@ -110,7 +110,7 @@ func ensureJava(ctx context.Context, javaDir string, major int) (string, error) 
 	if err := os.RemoveAll(home); err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmp, home); err != nil {
+	if err := rename(tmp, home); err != nil {
 		return "", err
 	}
 	return locateJava(home)

@@ -3,10 +3,14 @@
 | Date | Machine | Check | Result |
 |---|---|---|---|
 | 2026-12-25 | Linux x64 server | `go test ./...` (fake Java and fake download hosts) | pass |
-| 2026-12-25 | Linux x64 server | `scripts/realtest.sh`, Minecraft 26.4.1 + Java 25: official download, boot, status ping, second copy refused, `stop` / Ctrl+C / SIGTERM save, world kept after restart, world kept when the tool is killed | pass |
+| 2026-12-25 | Linux x64 server | Real test, Minecraft 26.4.1 + Java 25: official download, boot, status ping, second copy refused, `stop` / Ctrl+C / SIGTERM save, world kept after restart, world kept when the tool is killed | pass |
 | 2026-12-25 | Linux x64 server | No EULA answer: nothing downloaded | pass |
+| 2026-12-25 | GitHub's Windows machine (x64, administrator) | Official download, boot, `stop`, world kept after restart, world saved when the program is killed | pass |
+| 2026-12-25 | GitHub's Windows machine, Windows Terminal | Opened as by double-click: an error stays on screen, Ctrl+C saves and the window waits, closing with X saves the world | pass |
+| 2026-12-25 | GitHub's Windows machine | Java in a folder with Arabic letters does not start, so `C:\OneClickMinecraft` is chosen instead (the choice is tested, not a full run there) | pass |
 | 2026-12-25 | Cross-compile | Windows, macOS and Linux, x64 and ARM64 | compiles only |
-| - | Windows | Running it, closing the window, file lock, memory and disk checks | untested |
+| - | Windows home PC | SmartScreen, the firewall question, a normal (not administrator) user, the classic console window, large worlds when closing with X | untested |
+| - | Windows ARM64 | Running it | untested |
 | - | macOS | Running it | untested |
 | - | Linux ARM64, Alpine | Running it | untested |
 | - | Any | Joining with a real Minecraft client | untested |

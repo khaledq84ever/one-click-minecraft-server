@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -9,10 +10,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 )
 
-var version = "0.3.0-dev"
+var version = "0.4.0-dev"
 
 const usage = `One Click Minecraft Server
 
@@ -38,20 +40,63 @@ type options struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == guardArg {
+		runGuard()
+		return
+	}
 	// Later Ctrl+C presses are swallowed on purpose: the first one starts a
 	// clean save, and a second one must not interrupt it.
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer cancel()
-	if err := run(ctx, os.Args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return
+	ctx, cancel := context.WithCancel(context.Background())
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	closing := make(chan struct{}) // the window is closing or the PC is shutting down
+	var once sync.Once
+	go func() {
+		for sig := range sigs {
+			if sig != os.Interrupt {
+				once.Do(func() { close(closing) })
+			}
+			cancel()
 		}
-		if errors.Is(err, context.Canceled) {
-			fmt.Fprintln(os.Stderr, "\nCancelled. Nothing is running.")
-			os.Exit(130)
+	}()
+	code := report(run(ctx, os.Args[1:]))
+	if ownConsole() {
+		pause(closing)
+	}
+	os.Exit(code)
+}
+
+func report(err error) int {
+	switch {
+	case err == nil, errors.Is(err, flag.ErrHelp):
+		return 0
+	case errors.Is(err, context.Canceled):
+		fmt.Fprintln(os.Stderr, "\nCancelled. Nothing is running.")
+		return 130
+	}
+	fmt.Fprintln(os.Stderr, "\nERROR:", clean(err.Error()))
+	return 1
+}
+
+// pause keeps a double-clicked window open, so its last message can be read.
+func pause(closing <-chan struct{}) {
+	select {
+	case <-closing:
+		return
+	default:
+	}
+	fmt.Print("\nPress Enter to close this window.")
+	enter := make(chan struct{})
+	go func() {
+		defer close(enter)
+		if _, open := <-consoleInput(); !open {
+			// On Windows, Ctrl+C ends the first reader; the console still works.
+			bufio.NewReader(os.Stdin).ReadString('\n')
 		}
-		fmt.Fprintln(os.Stderr, "\nERROR:", clean(err.Error()))
-		os.Exit(1)
+	}()
+	select {
+	case <-enter:
+	case <-closing:
 	}
 }
 
@@ -82,7 +127,7 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("--ram %d is too small. Use at least 512 (1024 or more is better)", o.ramMB)
 	}
 	if o.dir == "" {
-		home, err := os.UserHomeDir()
+		home, err := dataHome()
 		if err != nil {
 			return fmt.Errorf("cannot find your home folder: %w. Choose a folder with --dir", err)
 		}

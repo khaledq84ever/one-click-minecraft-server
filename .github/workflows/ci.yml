@@ -1,0 +1,40 @@
+name: test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go vet -tags real .
+      - run: go test -count=1 -v .
+      - name: Official server, real boot
+        run: go test -tags real -run Real -count=1 -v -timeout 5m .
+  windows-program:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: scripts/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OneClickMinecraftServer-windows
+          path: dist/
+          if-no-files-found: error

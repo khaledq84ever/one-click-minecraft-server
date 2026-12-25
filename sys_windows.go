@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
@@ -21,8 +22,53 @@ const (
 	errorLockViolation = syscall.Errno(33)
 )
 
+// No shared console: closing this tool's window with X would otherwise end Java
+// at the same moment. Java gets a hidden console and time to save.
 func setProcAttrs(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+}
+
+func isAdmin() bool {
+	r, _, _ := syscall.NewLazyDLL("shell32.dll").NewProc("IsUserAnAdmin").Call()
+	return r != 0
+}
+
+// ownConsole is true when the window belongs only to this program, which means
+// that it closes with it: the user double-clicked the .exe.
+func ownConsole() bool {
+	var pids [2]uint32
+	n, _, _ := kernel32.NewProc("GetConsoleProcessList").Call(uintptr(unsafe.Pointer(&pids[0])), 2)
+	return n == 1
+}
+
+func isASCII(s string) bool {
+	for _, r := range s {
+		if r > 126 {
+			return false
+		}
+	}
+	return true
+}
+
+// checkDataDir refuses folder names that Java for Windows cannot run from. It
+// turns short 8.3 names back into the real ones, so those do not help.
+func checkDataDir(p string) error {
+	if isASCII(p) {
+		return nil
+	}
+	return fmt.Errorf("Java on Windows cannot run from a folder with non-English letters: %s. Choose another, for example --dir C:\\OneClickMinecraft", p)
+}
+
+// dataHome is the user's folder, or C:\ when the user name has non-English letters.
+func dataHome() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	if isASCII(home) {
+		return home, nil
+	}
+	return os.Getenv("SystemDrive") + `\`, nil
 }
 
 func acquireLock(path string) (*os.File, error) {
