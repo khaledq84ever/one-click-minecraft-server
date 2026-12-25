@@ -23,7 +23,7 @@ jobs:
       - run: go vet -tags real .
       - run: go test -count=1 -v .
       - name: Official server, real boot
-        run: go test -tags real -run Real -count=1 -v -timeout 10m .
+        run: go test -tags real -run Real -count=1 -v -timeout 5m .
   windows-program:
     runs-on: ubuntu-latest
     timeout-minutes: 10

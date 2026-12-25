@@ -3,14 +3,17 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func toolPIDs() map[int]bool {
@@ -27,9 +30,12 @@ func toolPIDs() map[int]bool {
 func (r *realTool) doubleClick() int {
 	r.t.Helper()
 	before := toolPIDs()
-	out, err := exec.Command("cmd", "/c", "start", "One Click", r.bin, "start", "--dir", r.data, "--port", r.port, "--ram", "1024", "--no-external-test").CombinedOutput()
-	if err != nil {
-		r.t.Fatalf("%v: %s", err, out)
+	// ShellExecute is what Explorer uses. Unlike exec.Command, it hands over no
+	// input or output pipes, so the program really talks to its own window.
+	u := func(s string) uintptr { return uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr(s))) }
+	args := fmt.Sprintf(`start --dir "%s" --port %s --ram 1024 --no-external-test`, r.data, r.port)
+	if ok, _, err := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(0, u("open"), u(r.bin), u(args), 0, 1); ok <= 32 {
+		r.t.Fatal("ShellExecute: ", ok, err)
 	}
 	pid := 0
 	waitFor(r.t, 10*time.Second, "the program opens", func() bool {
