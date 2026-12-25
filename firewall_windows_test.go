@@ -49,6 +49,18 @@ func TestWindowsFirewall(t *testing.T) {
 		t.Fatal(err)
 	}
 	see("removed", 25570, false, false)
+	// The way for normal users: a second copy started with "run as administrator".
+	if err := elevate(ctx, "add", "25570", java); err != nil {
+		t.Fatal("elevated add: ", err)
+	}
+	see("allowed by the elevated copy", 25570, true, false)
+	if err := elevate(ctx, "remove"); err != nil {
+		t.Fatal("elevated remove: ", err)
+	}
+	see("removed by the elevated copy", 25570, false, false)
+	if err := elevate(ctx, "remove"); err == nil {
+		t.Fatal("a failure in the elevated copy must be reported")
+	}
 	for _, bad := range [][]string{{}, {"add"}, {"add", "0", java}, {"add", "25570 remoteip=any", java}, {"add", "25570", "java.exe"}, {"add", "25570", filepath.Join(filepath.Dir(java), "other.exe")}} {
 		if firewallHelper(bad) == nil {
 			t.Errorf("accepted %q", bad)

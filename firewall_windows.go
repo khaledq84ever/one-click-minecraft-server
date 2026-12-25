@@ -128,6 +128,10 @@ func asAdmin(ctx context.Context, args ...string) error {
 	if isAdmin() {
 		return firewallHelper(args)
 	}
+	return elevate(ctx, args...)
+}
+
+func elevate(ctx context.Context, args ...string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
