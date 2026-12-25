@@ -82,6 +82,7 @@ func cmdStart(ctx context.Context, o options) error {
 		bin:   java,
 		args:  []string{"-Xms512M", fmt.Sprintf("-Xmx%dM", ram), "-jar", "server.jar", "nogui"},
 		input: input, stopTimeout: 3 * time.Minute, pingTimeout: 30 * time.Second,
+		detect: detectNetwork,
 	})
 }
 

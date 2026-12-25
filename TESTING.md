@@ -10,4 +10,7 @@
 | - | macOS | Running it | untested |
 | - | Linux ARM64, Alpine | Running it | untested |
 | - | Any | Joining with a real Minecraft client | untested |
-| - | Home network | Public IP, router, firewall | not built yet |
+| 2026-12-25 | Linux x64 server with its own public IPv4 and IPv6 | `doctor` and the start screen show the real addresses, type "direct" | pass |
+| 2026-12-25 | Fake router | UPnP address query: public, CGNAT, no link, errors, reply pointing to another host | pass |
+| - | Home network | `doctor` with a real router, CGNAT, double NAT, VPN, WSL | untested |
+| - | Any | Opening router and firewall, test from the internet | not built yet |

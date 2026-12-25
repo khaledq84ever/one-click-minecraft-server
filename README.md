@@ -3,10 +3,11 @@
 Run the official Minecraft Java server on your own PC. One program, nothing to
 install first: it downloads the server from Mojang and a private copy of Java.
 
-**Status: step 1 of 7.** It downloads, starts, saves and stops a real server.
-It does **not** yet find your public IP, open your router or firewall, or test the
-server from the internet. The full plan is in [PROMPT.md](PROMPT.md), and what has
-been tested is in [TESTING.md](TESTING.md).
+**Status: step 2 of 7.** It downloads, starts, saves and stops a real server, finds
+your public IP, and explains whether friends could reach it. It does **not** yet open
+your router or firewall, or test the server from the internet, so the address is
+marked "NOT TESTED". The full plan is in [PROMPT.md](PROMPT.md), and what has been
+tested is in [TESTING.md](TESTING.md).
 
 ## Use it
 
@@ -30,11 +31,22 @@ Type `stop` or press Ctrl+C to save and close.
 | `start` | Download what is needed and run the server (default) |
 | `stop` | Save and stop, from another window |
 | `status` | Show whether it is running, and how many players are on |
+| `doctor` | Find your public IP and explain the connection. Changes nothing. Add `--hide-ip` before sharing the output |
 
 Options: `--port`, `--ram` (MB), `--dir`, `--accept-eula`.
 
 Everything is kept in `OneClickMinecraft` in your home folder. Your world is in
 `OneClickMinecraft/server/world`. Later starts keep the same Minecraft version.
+
+## Your public IP
+
+To find it, the tool asks ipify.org, amazonaws.com and icanhazip.com, which see your
+address as any website does. While the server runs it checks again every 5 minutes and
+tells you if the address changed. On a home network it also asks your router (UPnP,
+read only) for its internet address, which can show that your provider shares one IP
+between customers (CGNAT). In that case friends cannot join at that IP.
+
+Anyone you give the address to knows your home IP. Keep the whitelist on.
 
 ## Develop
 

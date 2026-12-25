@@ -12,7 +12,7 @@ import (
 	"syscall"
 )
 
-var version = "0.1.0-dev"
+var version = "0.2.0-dev"
 
 const usage = `One Click Minecraft Server
 
@@ -22,6 +22,7 @@ Commands:
   start     download what is needed and run the server (default)
   stop      save the world and stop a server running in this folder
   status    show whether the server is running
+  doctor    find your public IP and explain if friends can reach it; changes nothing
   version   show this tool's version
 
 Options:
@@ -32,6 +33,7 @@ type options struct {
 	port       int
 	ramMB      int
 	acceptEULA bool
+	hideIP     bool
 }
 
 func main() {
@@ -63,6 +65,7 @@ func run(ctx context.Context, args []string) error {
 	fs.IntVar(&o.port, "port", 0, "server port (default: the saved port, or 25565)")
 	fs.IntVar(&o.ramMB, "ram", 0, "server memory in MB (default: chosen for this PC)")
 	fs.BoolVar(&o.acceptEULA, "accept-eula", false, "you have read and accept https://aka.ms/MinecraftEULA")
+	fs.BoolVar(&o.hideIP, "hide-ip", false, "doctor: hide public addresses, so the output is safe to share")
 	fs.Usage = func() { fmt.Fprint(fs.Output(), usage); fs.PrintDefaults() }
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -96,6 +99,8 @@ func run(ctx context.Context, args []string) error {
 		return cmdStop(ctx, o)
 	case "status":
 		return cmdStatus(ctx, o)
+	case "doctor":
+		return cmdDoctor(ctx, o)
 	case "version":
 		fmt.Println(version)
 		return nil

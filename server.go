@@ -23,6 +23,7 @@ type runConfig struct {
 	args, env                   []string
 	input                       <-chan string
 	stopTimeout, pingTimeout    time.Duration
+	detect                      func(context.Context) netReport // may be nil
 }
 
 type liveServer struct {
@@ -95,6 +96,13 @@ func runServer(ctx context.Context, cfg runConfig) error {
 		defer ctl()
 	}
 
+	netCtx, netCancel := context.WithCancel(context.Background())
+	defer netCancel()
+	network := make(chan netReport, 1)
+	if cfg.detect != nil {
+		go func() { network <- cfg.detect(netCtx) }() // while Minecraft loads
+	}
+
 	input := cfg.input
 	quit := ctx.Done()
 	stopReq := s.stopReq
@@ -114,7 +122,7 @@ func runServer(ctx context.Context, cfg runConfig) error {
 		select {
 		case <-ready:
 			ready = nil
-			go s.announce()
+			go s.announce(netCtx, network)
 		case line, ok := <-input:
 			if !ok {
 				input = nil // no console, for example under a service manager
@@ -198,7 +206,7 @@ func (s *liveServer) readLog(r io.Reader, ready chan<- struct{}) {
 }
 
 // announce reports "running" only after the server answers a real status ping.
-func (s *liveServer) announce() {
+func (s *liveServer) announce(ctx context.Context, network <-chan netReport) {
 	deadline := time.Now().Add(s.cfg.pingTimeout)
 	for {
 		_, err := pingServer(fmt.Sprintf("127.0.0.1:%d", s.cfg.port), 5*time.Second)
@@ -219,16 +227,29 @@ func (s *liveServer) announce() {
 		time.Sleep(time.Second)
 	}
 	s.online.Store(true)
+	var r netReport
+	lines := "  Friends join:  unknown"
+	if s.cfg.detect != nil {
+		select {
+		case <-s.exited:
+			return
+		case <-s.stopReq:
+			return
+		case r = <-network:
+			lines = r.screen(s.cfg.port)
+		}
+	}
 	fmt.Printf(`
 ==================================================
   SERVER IS RUNNING   Minecraft %s
+%s
   This PC:       localhost:%d
-  From outside:  not tested (this version cannot check it yet)
 %s
   Type a server command here, or "stop" to save and close.
 ==================================================
 
-`, s.cfg.version, s.cfg.port, whitelistNote(s.cfg.serverDir))
+`, s.cfg.version, lines, s.cfg.port, whitelistNote(s.cfg.serverDir))
+	watchPublicIP(ctx, os.Stdout, r.public, s.cfg.port, 5*time.Minute)
 }
 
 func whitelistNote(serverDir string) string {
