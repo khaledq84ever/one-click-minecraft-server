@@ -4,7 +4,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -26,7 +28,17 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 		err = os.Chmod(f.Name(), mode)
 	}
 	if err == nil {
-		err = os.Rename(f.Name(), path)
+		err = rename(f.Name(), path)
+	}
+	return err
+}
+
+// rename retries on Windows, where antivirus often holds a new file for a moment.
+func rename(from, to string) error {
+	err := os.Rename(from, to)
+	for i := 0; err != nil && runtime.GOOS == "windows" && !errors.Is(err, os.ErrNotExist) && i < 40; i++ {
+		time.Sleep(250 * time.Millisecond)
+		err = os.Rename(from, to)
 	}
 	return err
 }

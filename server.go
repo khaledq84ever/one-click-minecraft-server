@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,34 +56,33 @@ func runServer(ctx context.Context, cfg runConfig) error {
 	cmd.Dir = cfg.serverDir
 	cmd.Env = append(os.Environ(), cfg.env...)
 	setProcAttrs(cmd)
-	stdin, err := cmd.StdinPipe()
+	inR, inW, err := os.Pipe()
 	if err != nil {
 		return err
 	}
+	defer inW.Close()
 	pr, pw, err := os.Pipe()
 	if err != nil {
+		inR.Close()
 		return err
 	}
 	defer pr.Close()
-	cmd.Stdout, cmd.Stderr = pw, pw
-	s := &liveServer{cfg: cfg, cmd: cmd, stdin: stdin, exited: make(chan struct{}), stopReq: make(chan struct{})}
-
-	started := make(chan error, 1)
-	go func() {
-		// On Linux the "parent died" signal follows the starting thread, so
-		// this thread must live as long as the server.
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
-		err := cmd.Start()
-		pw.Close()
-		started <- err
-		if err == nil {
-			s.waitErr = cmd.Wait()
-			close(s.exited)
-		}
-	}()
-	if err := <-started; err != nil {
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, pw, pw
+	err = cmd.Start()
+	inR.Close()
+	pw.Close()
+	if err != nil {
 		return fmt.Errorf("cannot start Java: %w", err)
+	}
+	s := &liveServer{cfg: cfg, cmd: cmd, stdin: inW, exited: make(chan struct{}), stopReq: make(chan struct{})}
+	go func() {
+		s.waitErr = cmd.Wait()
+		close(s.exited)
+	}()
+	if stopGuard, err := startGuard(inW); err != nil {
+		fmt.Println("WARNING: if this window is killed, Minecraft may keep running:", err)
+	} else {
+		defer stopGuard()
 	}
 
 	ready := make(chan struct{})
@@ -114,9 +112,10 @@ func runServer(ctx context.Context, cfg runConfig) error {
 		if force != nil {
 			return
 		}
-		fmt.Printf("\n%s Saving the world and stopping. Please wait...\n", why)
 		force = time.After(cfg.stopTimeout)
-		if err := s.send("stop"); err != nil {
+		err := s.send("stop") // before printing: a frozen window must not delay it
+		fmt.Printf("\n%s Saving the world and stopping. Please wait...\n", why)
+		if err != nil {
 			fmt.Println("The server does not take commands:", err)
 		}
 	}
@@ -178,13 +177,28 @@ func logMessage(line string) string {
 }
 
 func (s *liveServer) readLog(r io.Reader, ready chan<- struct{}) {
+	// Selecting text in a Windows console blocks everything that prints. If
+	// this reader blocked too, Minecraft itself would freeze, so lines that do
+	// not fit in the queue are only in the log file.
+	screen := make(chan string, 5000)
+	printed := make(chan struct{})
+	go func() {
+		defer close(printed)
+		for line := range screen {
+			fmt.Println(line)
+		}
+	}()
+	defer func() { close(screen); <-printed }()
 	br := bufio.NewReaderSize(r, 64<<10)
 	signalled := false
 	for {
 		b, err := br.ReadSlice('\n') // very long lines arrive in pieces
 		if len(b) > 0 {
 			line := strings.TrimRight(clean(string(b)), "\n")
-			fmt.Println(line)
+			select {
+			case screen <- line:
+			default:
+			}
 			msg := logMessage(line)
 			if !signalled && strings.HasPrefix(msg, "Done (") {
 				signalled = true

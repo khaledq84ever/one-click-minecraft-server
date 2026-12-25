@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"syscall"
 )
 
@@ -34,3 +35,14 @@ func diskFreeMB(dir string) (int, error) {
 	}
 	return int(uint64(s.Bavail) * uint64(s.Bsize) >> 20), nil
 }
+
+// Own process group: Ctrl+C reaches only this tool, which then saves cleanly.
+func setProcAttrs(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
+
+func isAdmin() bool { return os.Geteuid() == 0 }
+
+func ownConsole() bool { return false }
+
+func dataHome() (string, error) { return os.UserHomeDir() }
+
+func javaSafePath(p string) string { return p }

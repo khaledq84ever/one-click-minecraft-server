@@ -1,0 +1,200 @@
+//go:build real
+
+// Real test with the official server: go test -tags real -run Real -v .
+// REAL_DIR   keeps the downloads between runs
+// REAL_PORT  default 25570
+// EXPECT_PUBLIC=1 sends this PC's address to the status services and needs "OK"
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+type realTool struct {
+	t         *testing.T
+	bin, data string
+	port      string
+	logs      int
+}
+
+type realRun struct {
+	*realTool
+	cmd  *exec.Cmd
+	in   io.WriteCloser
+	log  string
+	done chan error
+}
+
+func newRealTool(t *testing.T) *realTool {
+	work := os.Getenv("REAL_DIR")
+	if work == "" {
+		work = t.TempDir()
+	}
+	r := &realTool{t: t, bin: filepath.Join(work, "OneClickTest.exe"), port: os.Getenv("REAL_PORT"),
+		data: filepath.Join(work, "سيرفر my server")} // a space and Arabic letters
+	if r.port == "" {
+		r.port = "25570"
+	}
+	cmd := exec.Command("go", "build", "-trimpath", "-o", r.bin, ".")
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	return r
+}
+
+func waitFor(t *testing.T, limit time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatal("timeout: " + what)
+}
+
+func fileHas(path string, parts ...string) bool {
+	b, _ := os.ReadFile(path)
+	for _, line := range strings.Split(string(b), "\n") {
+		all := true
+		for _, p := range parts {
+			all = all && strings.Contains(line, p)
+		}
+		if all {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *realTool) boot(extra ...string) *realRun {
+	r.t.Helper()
+	r.logs++
+	run := &realRun{realTool: r, log: filepath.Join(filepath.Dir(r.data), fmt.Sprintf("%d.log", r.logs)), done: make(chan error, 1)}
+	f, err := os.Create(run.log)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	run.cmd = exec.Command(r.bin, append([]string{"start", "--dir", r.data, "--port", r.port, "--ram", "1024", "--accept-eula"}, extra...)...)
+	run.cmd.Stdout, run.cmd.Stderr = f, f
+	run.in, _ = run.cmd.StdinPipe()
+	began := time.Now()
+	if err := run.cmd.Start(); err != nil {
+		r.t.Fatal(err)
+	}
+	f.Close()
+	go func() { run.done <- run.cmd.Wait() }()
+	r.t.Cleanup(func() { run.cmd.Process.Kill() })
+	waitFor(r.t, 4*time.Minute, "boot", func() bool {
+		select {
+		case err := <-run.done:
+			run.dump()
+			r.t.Fatal("exited early: ", err)
+		default:
+		}
+		return fileHas(run.log, "SERVER IS RUNNING")
+	})
+	r.t.Logf("boot %d: %s", r.logs, time.Since(began).Round(time.Second))
+	return run
+}
+
+func (run *realRun) dump() {
+	b, _ := os.ReadFile(run.log)
+	run.t.Logf("%s", b[max(0, len(b)-4000):])
+}
+
+func (run *realRun) send(cmd string) { fmt.Fprintln(run.in, cmd) }
+
+func (run *realRun) ended() {
+	run.t.Helper()
+	select {
+	case err := <-run.done:
+		if err != nil || !fileHas(run.log, "world is saved") {
+			run.dump()
+			run.t.Fatal("not a clean stop: ", err)
+		}
+	case <-time.After(time.Minute):
+		run.dump()
+		run.t.Fatal("does not stop")
+	}
+}
+
+func (r *realTool) command(name string) string {
+	out, _ := exec.Command(r.bin, name, "--dir", r.data).CombinedOutput()
+	return string(out)
+}
+
+func (run *realRun) mark(name string) {
+	run.t.Helper()
+	run.send("scoreboard objectives add " + name + " dummy")
+	waitFor(run.t, 20*time.Second, "mark the world", func() bool { return fileHas(run.log, "Created new objective", name) })
+}
+
+func (run *realRun) needMark(name string) {
+	run.t.Helper()
+	run.send("scoreboard objectives list")
+	waitFor(run.t, 20*time.Second, "find "+name+" in the world", func() bool { return fileHas(run.log, "objective(s)", name) })
+}
+
+func TestRealServer(t *testing.T) {
+	r := newRealTool(t)
+	m := fmt.Sprintf("m%d", time.Now().Unix())
+
+	a := r.boot("--no-external-test")
+	if out := r.command("status"); !strings.HasPrefix(out, "RUNNING") {
+		t.Fatal(out)
+	}
+	if out := r.command("start"); !strings.Contains(out, "already running") {
+		t.Fatal("second copy: ", out)
+	}
+	a.mark(m)
+	if out := r.command("stop"); !strings.Contains(out, "Stopped.") {
+		t.Fatal(out)
+	}
+	a.ended()
+	t.Log("ok: stop command saves")
+
+	b := r.boot("--no-external-test")
+	if fileHas(b.log, "Downloading") {
+		t.Fatal("downloaded again")
+	}
+	b.needMark(m)
+	t.Log("ok: the world survives a restart")
+	b.mark(m + "k")
+	b.cmd.Process.Kill() // no chance to save: the guard must do it
+	<-b.done
+	latest := filepath.Join(r.data, "server", "logs", "latest.log")
+	waitFor(t, 30*time.Second, "Minecraft saves after the tool was killed", func() bool { return fileHas(latest, "Saving chunks", "the_nether") && fileHas(latest, "Saving worlds") })
+	waitFor(t, 30*time.Second, "free port", func() bool { n, _ := strconv.Atoi(r.port); return portFree(n) })
+	time.Sleep(2 * time.Second)
+
+	var c *realRun
+	if os.Getenv("EXPECT_PUBLIC") == "1" {
+		c = r.boot()
+		waitFor(t, 80*time.Second, "OK from the internet", func() bool { return fileHas(c.log, "Friends join:", "tested from the internet: OK") })
+		t.Log("ok: reachable from the internet")
+	} else {
+		c = r.boot("--no-external-test")
+	}
+	c.needMark(m + "k")
+	t.Log("ok: the world survives a killed tool")
+	if runtime.GOOS == "windows" {
+		c.send("stop")
+	} else {
+		c.cmd.Process.Signal(os.Interrupt)
+	}
+	c.ended()
+	if out := r.command("status"); !strings.HasPrefix(out, "STOPPED") {
+		t.Fatal(out)
+	}
+	realConsole(t, r)
+}

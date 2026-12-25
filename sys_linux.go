@@ -5,17 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 )
-
-// Own process group: Ctrl+C reaches only this tool, which then saves cleanly.
-// If this tool is killed, Minecraft gets SIGTERM and saves by itself.
-func setProcAttrs(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
-}
 
 func memoryMB() (total, avail int, err error) {
 	b, err := os.ReadFile("/proc/meminfo")

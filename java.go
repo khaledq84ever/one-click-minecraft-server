@@ -105,12 +105,12 @@ func ensureJava(ctx context.Context, javaDir string, major int) (string, error) 
 		return "", err
 	}
 	if err := javaWorks(ctx, bin); err != nil {
-		return "", fmt.Errorf("the downloaded Java does not run on this PC: %w", err)
+		return "", fmt.Errorf("the downloaded Java does not run on this PC: %w. If the folder name has special letters, try a simple one with --dir", err)
 	}
 	if err := os.RemoveAll(home); err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmp, home); err != nil {
+	if err := rename(tmp, home); err != nil {
 		return "", err
 	}
 	return locateJava(home)
