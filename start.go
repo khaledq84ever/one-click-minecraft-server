@@ -27,13 +27,13 @@ type state struct {
 }
 
 func cmdStart(ctx context.Context, o options) error {
+	if err := checkDataDir(o.dir); err != nil {
+		return err
+	}
 	serverDir := filepath.Join(o.dir, "server")
 	if err := os.MkdirAll(serverDir, 0o755); err != nil {
 		return fmt.Errorf("cannot create the data folder: %w. Choose another with --dir", err)
 	}
-	// Java cannot open some non-English folder names on Windows.
-	o.dir = javaSafePath(o.dir)
-	serverDir = filepath.Join(o.dir, "server")
 	lock, err := acquireLock(filepath.Join(o.dir, "instance.lock"))
 	if errors.Is(err, errLocked) {
 		return errors.New("a server is already running from this folder. Use the \"status\" or \"stop\" command")

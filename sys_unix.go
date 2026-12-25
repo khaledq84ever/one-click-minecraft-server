@@ -45,4 +45,4 @@ func ownConsole() bool { return false }
 
 func dataHome() (string, error) { return os.UserHomeDir() }
 
-func javaSafePath(p string) string { return p }
+func checkDataDir(string) error { return nil }

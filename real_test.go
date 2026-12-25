@@ -41,6 +41,9 @@ func newRealTool(t *testing.T) *realTool {
 	}
 	r := &realTool{t: t, bin: filepath.Join(work, "OneClickTest.exe"), port: os.Getenv("REAL_PORT"),
 		data: filepath.Join(work, "سيرفر my server")} // a space and Arabic letters
+	if runtime.GOOS == "windows" { // Java cannot run from such a folder there
+		r.data = filepath.Join(work, "my server")
+	}
 	if r.port == "" {
 		r.port = "25570"
 	}

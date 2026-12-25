@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
@@ -49,31 +50,22 @@ func isASCII(s string) bool {
 	return true
 }
 
-// javaSafePath gives the short 8.3 form of an existing folder with a
-// non-English name, when Windows has one.
-func javaSafePath(p string) string {
+// checkDataDir refuses folder names that Java for Windows cannot run from. It
+// turns short 8.3 names back into the real ones, so those do not help.
+func checkDataDir(p string) error {
 	if isASCII(p) {
-		return p
+		return nil
 	}
-	in, err := syscall.UTF16PtrFromString(p)
-	if err != nil {
-		return p
-	}
-	buf := make([]uint16, 1024)
-	n, err := syscall.GetShortPathName(in, &buf[0], uint32(len(buf)))
-	if err != nil || n == 0 || int(n) > len(buf) {
-		return p
-	}
-	return syscall.UTF16ToString(buf[:n])
+	return fmt.Errorf("Java on Windows cannot run from a folder with non-English letters: %s. Choose another, for example --dir C:\\OneClickMinecraft", p)
 }
 
-// dataHome is the user's folder, or C:\ when Java could not open that folder.
+// dataHome is the user's folder, or C:\ when the user name has non-English letters.
 func dataHome() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	if home = javaSafePath(home); isASCII(home) {
+	if isASCII(home) {
 		return home, nil
 	}
 	return os.Getenv("SystemDrive") + `\`, nil
