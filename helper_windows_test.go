@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"syscall"
+	"unsafe"
 )
 
 var user32 = syscall.NewLazyDLL("user32.dll")
@@ -31,6 +32,15 @@ func testHelper() {
 		os.Exit(0)
 	}
 	hwnd, _, _ := kernel32.NewProc("GetConsoleWindow").Call()
+	// With Windows Terminal, the console's own window is hidden and the
+	// terminal's window owns it. With the classic console they are the same.
+	top, _, _ := user32.NewProc("GetAncestor").Call(hwnd, 3) // GA_ROOTOWNER
+	var class [100]uint16
+	user32.NewProc("GetClassNameW").Call(top, uintptr(unsafe.Pointer(&class[0])), 100)
+	fmt.Printf("console window %x, top window %x, class %s\n", hwnd, top, syscall.UTF16ToString(class[:]))
+	if top != 0 {
+		hwnd = top
+	}
 	if r, _, e := user32.NewProc("PostMessageW").Call(hwnd, 0x10, 0, 0); hwnd == 0 || r == 0 { // WM_CLOSE
 		fmt.Println("PostMessage:", hwnd, e)
 		os.Exit(1)

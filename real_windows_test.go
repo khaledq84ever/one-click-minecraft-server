@@ -57,6 +57,8 @@ func consoleAction(t *testing.T, action string, pid int) {
 	cmd.Env = append(os.Environ(), "CONSOLE_ACTION="+action, "CONSOLE_PID="+strconv.Itoa(pid))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v %s", action, err, out)
+	} else {
+		t.Logf("%s: %s", action, out)
 	}
 }
 

@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sync/atomic"
+	"sync"
 	"syscall"
 )
 
@@ -49,18 +49,19 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	var closing atomic.Bool // the window is closing or the PC is shutting down
+	closing := make(chan struct{}) // the window is closing or the PC is shutting down
+	var once sync.Once
 	go func() {
 		for sig := range sigs {
 			if sig != os.Interrupt {
-				closing.Store(true)
+				once.Do(func() { close(closing) })
 			}
 			cancel()
 		}
 	}()
 	code := report(run(ctx, os.Args[1:]))
-	if ownConsole() && !closing.Load() {
-		pause()
+	if ownConsole() {
+		pause(closing)
 	}
 	os.Exit(code)
 }
@@ -78,11 +79,24 @@ func report(err error) int {
 }
 
 // pause keeps a double-clicked window open, so its last message can be read.
-func pause() {
+func pause(closing <-chan struct{}) {
+	select {
+	case <-closing:
+		return
+	default:
+	}
 	fmt.Print("\nPress Enter to close this window.")
-	if _, open := <-consoleInput(); !open {
-		// On Windows, Ctrl+C ends the first reader; the console still works.
-		bufio.NewReader(os.Stdin).ReadString('\n')
+	enter := make(chan struct{})
+	go func() {
+		defer close(enter)
+		if _, open := <-consoleInput(); !open {
+			// On Windows, Ctrl+C ends the first reader; the console still works.
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}
+	}()
+	select {
+	case <-enter:
+	case <-closing:
 	}
 }
 
