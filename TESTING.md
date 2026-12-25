@@ -19,4 +19,8 @@
 | - | Home network | `doctor` with a real router, CGNAT, double NAT, VPN, WSL | untested |
 | 2026-12-25 | Linux x64 server with its own public IPv4 and IPv6 | Test from the internet with the real services: running server OK on IPv4 and IPv6, closed port not reachable | pass |
 | 2026-12-25 | Fake status services | Old cached answers, wrong PC clock, one or both services down, another server answering, IPv6 failure | pass |
-| - | Any | Opening router and firewall | not built yet |
+| 2026-12-25 | miniupnpd (used in many home routers) with a simulated internet | Opening by UPnP, PCP and NAT-PMP: a friend outside can connect, and cannot after closing; another device's port is not touched | pass |
+| 2026-12-25 | Fake router | Refused, conflict, only permanent, wrong answers, port opened by hand | pass |
+| 2026-12-25 | GitHub's Windows machine, as administrator | Windows Firewall: rule added and removed, a block for this Java switched off, another program's rule untouched, also through the "run as administrator" start | pass |
+| - | Windows home PC | The permission question (UAC) for a normal user | untested |
+| - | Home network | A real home router | untested |

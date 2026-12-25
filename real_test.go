@@ -113,6 +113,7 @@ func (r *realTool) boot(extra ...string) *realRun {
 	f.Close()
 	if r.logs == 1 {
 		fmt.Fprintln(run.in, "y") // the EULA question; later starts must not ask
+		fmt.Fprintln(run.in, "y") // "may this tool open the port?", if asked
 	}
 	go func() { run.done <- run.cmd.Wait() }()
 	r.t.Cleanup(func() { run.cmd.Process.Kill() })
@@ -178,7 +179,11 @@ func TestRealServer(t *testing.T) {
 	if out := r.command("start"); !strings.Contains(out, "already running") {
 		t.Fatal("second copy: ", out)
 	}
-	t.Log(r.command("doctor", "--hide-ip", "--no-external-test"))
+	doctor := r.command("doctor", "--hide-ip", "--no-external-test")
+	t.Log(doctor)
+	if runtime.GOOS == "windows" && isAdmin() && !strings.Contains(doctor, "Windows Firewall allows this port") {
+		t.Fatal("the firewall rule is missing")
+	}
 	a.mark(m)
 	if out := r.command("stop"); !strings.Contains(out, "Stopped.") {
 		t.Fatal(out)

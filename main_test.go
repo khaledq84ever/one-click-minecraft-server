@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 		runGuard()
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == firewallArg {
+		os.Exit(report(firewallHelper(os.Args[2:])))
+	}
 	testHelper()
 	if mode := os.Getenv("FAKE_JAVA"); mode != "" {
 		fakeJava(mode, os.Getenv("FAKE_PORT"))

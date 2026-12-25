@@ -14,7 +14,7 @@ import (
 	"syscall"
 )
 
-var version = "0.4.0-dev"
+var version = "0.5.0-dev"
 
 const usage = `One Click Minecraft Server
 
@@ -25,6 +25,8 @@ Commands:
   stop      save the world and stop a server running in this folder
   status    show whether the server is running
   doctor    find your public IP and explain if friends can reach it; changes nothing
+  remove-firewall-rule
+            undo the change in Windows Firewall
   version   show this tool's version
 
 Options:
@@ -37,12 +39,16 @@ type options struct {
 	acceptEULA bool
 	hideIP     bool
 	noTest     bool
+	openPort   string
 }
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == guardArg {
 		runGuard()
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == firewallArg {
+		os.Exit(report(firewallHelper(os.Args[2:])))
 	}
 	// Later Ctrl+C presses are swallowed on purpose: the first one starts a
 	// clean save, and a second one must not interrupt it.
@@ -113,6 +119,7 @@ func run(ctx context.Context, args []string) error {
 	fs.BoolVar(&o.acceptEULA, "accept-eula", false, "you have read and accept https://aka.ms/MinecraftEULA")
 	fs.BoolVar(&o.hideIP, "hide-ip", false, "doctor: hide public addresses, so the output is safe to share")
 	fs.BoolVar(&o.noTest, "no-external-test", false, "do not ask mcstatus.io and mcsrvstat.us to test your public address")
+	fs.StringVar(&o.openPort, "open-port", "", "yes or no: open the port in the home router and in Windows Firewall (default: ask once)")
 	fs.Usage = func() { fmt.Fprint(fs.Output(), usage); fs.PrintDefaults() }
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -125,6 +132,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	if o.ramMB != 0 && o.ramMB < 512 {
 		return fmt.Errorf("--ram %d is too small. Use at least 512 (1024 or more is better)", o.ramMB)
+	}
+	if o.openPort != "" && o.openPort != "yes" && o.openPort != "no" {
+		return fmt.Errorf("--open-port must be yes or no, not %q", o.openPort)
 	}
 	if o.dir == "" {
 		home, err := dataHome()
@@ -146,6 +156,8 @@ func run(ctx context.Context, args []string) error {
 		return cmdStop(ctx, o)
 	case "status":
 		return cmdStatus(ctx, o)
+	case "remove-firewall-rule":
+		return removeFirewallRule(ctx)
 	case "doctor":
 		return cmdDoctor(ctx, o)
 	case "version":

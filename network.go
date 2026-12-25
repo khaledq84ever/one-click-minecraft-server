@@ -43,6 +43,7 @@ type netFacts struct {
 	public6  []netip.Addr
 	router   netip.Addr // the router that answered UPnP
 	wan      netip.Addr // the internet address that router reports
+	igd      igd        // its UPnP connection, if any
 }
 
 type netReport struct {
@@ -51,6 +52,8 @@ type netReport struct {
 	public       netip.Addr // the IPv4 address to give to friends, if known
 	ipv6         netip.Addr // a public IPv6 address that is on this PC
 	test4, test6 outcome
+	firewall     string    // for doctor
+	door         doorState // what happened to the port in the router
 }
 
 var cgnatRange = netip.MustParsePrefix("100.64.0.0/10")
@@ -131,7 +134,13 @@ func detectNetwork(ctx context.Context) netReport {
 	wg.Wait()
 	// Ask the router only when there is one: never search a VPS provider's network.
 	if r := classify(f); r.kind != kindDirect && !f.vpn && !f.wsl && f.lan.IsPrivate() {
-		f.router, f.wan = routerWAN(ctx, f.lan)
+		if g, wan, ok := findIGD(ctx, f.lan); ok {
+			f.router, f.wan, f.igd = g.host, wan, g
+		} else if gw := gatewayFor(f.lan); gw.IsValid() {
+			if wan, err := natpmpExternal(ctx, gw); err == nil {
+				f.router, f.wan = gw, wan
+			}
+		}
 	}
 	return classify(f)
 }
@@ -279,6 +288,15 @@ func (r netReport) advice(port int) string {
 	if r.router.IsValid() {
 		router = "your router (http://" + r.router.String() + ")"
 	}
+	if r.door.open && (r.kind == kindNAT || r.kind == kindUnknown) {
+		if r.test4 == unreachable {
+			return "The port is open in the router, but friends still cannot connect. Check the firewall on this PC. If that is fine, your provider may block or share the address."
+		}
+		return "The port is open in the router."
+	}
+	if r.door.other != "" {
+		return fmt.Sprintf("The router sends port %d to another device (%s). Start again with a different --port.", port, clean(r.door.other))
+	}
 	forward := fmt.Sprintf("In %s, forward TCP port %d to %s.", router, port, r.lan)
 	when := "If friends cannot join,"
 	if r.test4 == unreachable {
@@ -312,6 +330,9 @@ func (r netReport) screen(port int) string {
 	}
 	if r.lan.IsPrivate() {
 		s += "\n  Same Wi-Fi:    " + joinAddress(r.lan, port)
+	}
+	if r.door.text != "" {
+		s += "\n  Router:        " + clean(r.door.text)
 	}
 	return s + "\n  What to do:    " + r.advice(port)
 }

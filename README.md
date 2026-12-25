@@ -8,9 +8,9 @@ install first: it downloads the server from Mojang and a private copy of Java.
 Double-click the file to start your server. [All downloads](https://github.com/khaledq84ever/one-click-minecraft-server/releases/latest)
 
 **Status: in development.** It runs a real server on Windows and Linux, finds your
-public IP, and tests from the internet whether friends can reach it. It does **not**
-yet open your router or firewall for you. The plan is in [PROMPT.md](PROMPT.md), and
-what has been tested is in [TESTING.md](TESTING.md).
+public IP, opens the port in your router and in Windows Firewall if you agree, and
+tests from the internet whether friends can reach it. The plan is in
+[PROMPT.md](PROMPT.md), and what has been tested is in [TESTING.md](TESTING.md).
 
 ## Use it on Windows
 
@@ -22,7 +22,8 @@ what has been tested is in [TESTING.md](TESTING.md).
    anyway**. You can compare it with `SHA256SUMS.txt` first
    (`certutil -hashfile OneClickMinecraftServer.exe SHA256`). Keep your antivirus on.
 3. Type `y` if you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
-4. If Windows asks whether Java may use the network, tick both boxes and choose **Allow**.
+4. Press Enter if the tool may open the port for your friends. Windows then asks for
+   permission to change its firewall; choose **Yes**.
 5. When "SERVER IS RUNNING" appears, let yourself in by typing
    `whitelist add YOUR_NAME`, then join `localhost` in Minecraft.
 
@@ -50,6 +51,7 @@ Type `stop` or press Ctrl+C to save and close.
 | `start` | Download what is needed and run the server (default) |
 | `stop` | Save and stop, from another window |
 | `status` | Show whether it is running, and how many players are on |
+| `remove-firewall-rule` | Undo the change in Windows Firewall |
 | `doctor` | Find your public IP and explain the connection. Changes nothing. Add `--hide-ip` before sharing the output |
 
 Options: `--port`, `--ram` (MB), `--dir`, `--accept-eula`, `--no-external-test`.
@@ -64,6 +66,23 @@ address as any website does. While the server runs it checks again every 5 minut
 tells you if the address changed. On a home network it also asks your router (UPnP,
 read only) for its internet address, which can show that your provider shares one IP
 between customers (CGNAT). In that case friends cannot join at that IP.
+
+## Opening the port
+
+The tool asks once, and remembers the answer. `--open-port yes` or `--open-port no`
+decides for one start; to be asked again, delete `settings.json` in the data folder.
+
+- **Router** (UPnP, PCP or NAT-PMP): only the server's port, only to this PC. It is
+  closed again when the server stops, and after a crash within an hour if the router
+  supports time limits. A port that belongs to another device is never changed. If
+  your router has these functions switched off, the screen says how to do it by hand.
+- **Windows Firewall**: one rule, only for this tool's Java and port. It stays until
+  you run `OneClickMinecraftServer.exe remove-firewall-rule`. The firewall itself is
+  never switched off.
+- **Linux**: the tool does not change the firewall. If ufw or firewalld is on, it shows
+  the command to type.
+
+It cannot help when your provider shares one IP between customers (CGNAT).
 
 ## The test from the internet
 

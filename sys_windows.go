@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"syscall"
@@ -109,4 +110,13 @@ func memoryMB() (total, avail int, err error) {
 		return 0, 0, e
 	}
 	return int(m.totalPhys >> 20), int(m.availPhys >> 20), nil
+}
+
+func defaultGateway() netip.Addr {
+	var row [14]uint32                       // MIB_IPFORWARDROW; field 3 is the next hop in network order
+	dest := uint32(1 | 1<<8 | 1<<16 | 1<<24) // 1.1.1.1
+	if r, _, _ := syscall.NewLazyDLL("iphlpapi.dll").NewProc("GetBestRoute").Call(uintptr(dest), 0, uintptr(unsafe.Pointer(&row))); r != 0 {
+		return netip.Addr{}
+	}
+	return netip.AddrFrom4(*(*[4]byte)(unsafe.Pointer(&row[3])))
 }
