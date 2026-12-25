@@ -10,10 +10,9 @@ what has been tested is in [TESTING.md](TESTING.md).
 
 ## Use it on Windows
 
-1. Get `OneClickMinecraftServer.exe` (Windows 10 or 11). Until there is a release: open
-   the [latest test run](https://github.com/khaledq84ever/one-click-minecraft-server/actions?query=branch%3Amain),
-   download **OneClickMinecraftServer-windows** under "Artifacts", and unzip it. You
-   must be signed in to GitHub. PCs with an ARM processor use the `-arm64` file.
+1. Download `OneClickMinecraftServer.exe` from the
+   [latest release](https://github.com/khaledq84ever/one-click-minecraft-server/releases/latest)
+   (Windows 10 or 11). PCs with an ARM processor use the `-arm64` file.
 2. Double-click it. Windows may show "Windows protected your PC", because the program
    is not signed. If the file came from this page, choose **More info**, then **Run
    anyway**. You can compare it with `SHA256SUMS.txt` first

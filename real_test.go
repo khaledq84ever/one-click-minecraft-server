@@ -2,6 +2,7 @@
 
 // Real test with the official server: go test -tags real -run Real -v .
 // REAL_DIR   keeps the downloads between runs
+// REAL_BIN   tests this program instead of building one
 // REAL_PORT  default 25570
 // EXPECT_PUBLIC=1 sends this PC's address to the status services and needs "OK"
 package main
@@ -47,6 +48,17 @@ func newRealTool(t *testing.T) *realTool {
 	if r.port == "" {
 		r.port = "25570"
 	}
+	if ready := os.Getenv("REAL_BIN"); ready != "" { // test this exact file
+		b, err := os.ReadFile(ready)
+		if err == nil {
+			err = os.WriteFile(r.bin, b, 0o755)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Log("testing", ready)
+		return r
+	}
 	cmd := exec.Command("go", "build", "-trimpath", "-o", r.bin, ".")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -87,7 +99,11 @@ func (r *realTool) boot(extra ...string) *realRun {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	run.cmd = exec.Command(r.bin, append([]string{"start", "--dir", r.data, "--port", r.port, "--ram", "1024", "--accept-eula"}, extra...)...)
+	args := append([]string{"start", "--dir", r.data, "--port", r.port}, extra...)
+	if r.logs > 1 || runtime.GOOS != "windows" { // one start on Windows chooses the memory itself
+		args = append(args, "--ram", "1024")
+	}
+	run.cmd = exec.Command(r.bin, args...)
 	run.cmd.Stdout, run.cmd.Stderr = f, f
 	run.in, _ = run.cmd.StdinPipe()
 	began := time.Now()
@@ -95,6 +111,9 @@ func (r *realTool) boot(extra ...string) *realRun {
 		r.t.Fatal(err)
 	}
 	f.Close()
+	if r.logs == 1 {
+		fmt.Fprintln(run.in, "y") // the EULA question; later starts must not ask
+	}
 	go func() { run.done <- run.cmd.Wait() }()
 	r.t.Cleanup(func() { run.cmd.Process.Kill() })
 	waitFor(r.t, 4*time.Minute, "boot", func() bool {
@@ -131,8 +150,8 @@ func (run *realRun) ended() {
 	}
 }
 
-func (r *realTool) command(name string) string {
-	out, _ := exec.Command(r.bin, name, "--dir", r.data).CombinedOutput()
+func (r *realTool) command(name string, more ...string) string {
+	out, _ := exec.Command(r.bin, append([]string{name, "--dir", r.data}, more...)...).CombinedOutput()
 	return string(out)
 }
 
@@ -159,6 +178,7 @@ func TestRealServer(t *testing.T) {
 	if out := r.command("start"); !strings.Contains(out, "already running") {
 		t.Fatal("second copy: ", out)
 	}
+	t.Log(r.command("doctor", "--hide-ip", "--no-external-test"))
 	a.mark(m)
 	if out := r.command("stop"); !strings.Contains(out, "Stopped.") {
 		t.Fatal(out)

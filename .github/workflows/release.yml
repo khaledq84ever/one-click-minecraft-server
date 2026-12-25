@@ -1,0 +1,57 @@
+# A tag such as v1.2.3 builds the programs, tests that exact file on Windows,
+# and publishes it only if the test passes.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: VERSION="${GITHUB_REF_NAME#v}" scripts/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+  check:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - name: Real test of the release file
+        env:
+          REAL_BIN: ${{ github.workspace }}\dist\OneClickMinecraftServer.exe
+        run: go test -tags real -run Real -count=1 -v -timeout 6m .
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "One Click Minecraft Server $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
