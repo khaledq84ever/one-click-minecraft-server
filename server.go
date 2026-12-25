@@ -1,0 +1,243 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type runConfig struct {
+	dataDir, serverDir, version string
+	port                        int
+	bin                         string
+	args, env                   []string
+	input                       <-chan string
+	stopTimeout, pingTimeout    time.Duration
+}
+
+type liveServer struct {
+	cfg     runConfig
+	cmd     *exec.Cmd
+	stdinMu sync.Mutex
+	stdin   io.WriteCloser
+	exited  chan struct{} // closed after waitErr is set
+	waitErr error
+	online  atomic.Bool
+	saved   atomic.Bool
+	saveErr atomic.Bool
+	stopReq chan struct{}
+	once    sync.Once
+}
+
+func (s *liveServer) send(line string) error {
+	s.stdinMu.Lock()
+	defer s.stdinMu.Unlock()
+	_, err := io.WriteString(s.stdin, line+"\n")
+	return err
+}
+
+func (s *liveServer) requestStop() { s.once.Do(func() { close(s.stopReq) }) }
+
+// runServer runs Minecraft until it exits. It returns nil after a clean stop.
+func runServer(ctx context.Context, cfg runConfig) error {
+	cmd := exec.Command(cfg.bin, cfg.args...)
+	cmd.Dir = cfg.serverDir
+	cmd.Env = append(os.Environ(), cfg.env...)
+	setProcAttrs(cmd)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer pr.Close()
+	cmd.Stdout, cmd.Stderr = pw, pw
+	s := &liveServer{cfg: cfg, cmd: cmd, stdin: stdin, exited: make(chan struct{}), stopReq: make(chan struct{})}
+
+	started := make(chan error, 1)
+	go func() {
+		// On Linux the "parent died" signal follows the starting thread, so
+		// this thread must live as long as the server.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		err := cmd.Start()
+		pw.Close()
+		started <- err
+		if err == nil {
+			s.waitErr = cmd.Wait()
+			close(s.exited)
+		}
+	}()
+	if err := <-started; err != nil {
+		return fmt.Errorf("cannot start Java: %w", err)
+	}
+
+	ready := make(chan struct{})
+	logDone := make(chan struct{})
+	go func() { defer close(logDone); s.readLog(pr, ready) }()
+
+	ctl, err := s.serveControl()
+	if err != nil {
+		fmt.Println("WARNING: the \"stop\" and \"status\" commands will not work:", err)
+	} else {
+		defer ctl()
+	}
+
+	input := cfg.input
+	quit := ctx.Done()
+	stopReq := s.stopReq
+	var force <-chan time.Time
+	killed := false
+	beginStop := func(why string) {
+		if force != nil {
+			return
+		}
+		fmt.Printf("\n%s Saving the world and stopping. Please wait...\n", why)
+		force = time.After(cfg.stopTimeout)
+		if err := s.send("stop"); err != nil {
+			fmt.Println("The server does not take commands:", err)
+		}
+	}
+	for {
+		select {
+		case <-ready:
+			ready = nil
+			go s.announce()
+		case line, ok := <-input:
+			if !ok {
+				input = nil // no console, for example under a service manager
+			} else if strings.TrimSpace(line) != "" {
+				s.send(clean(line))
+			}
+		case <-quit:
+			quit = nil
+			beginStop("Stop requested.")
+		case <-stopReq:
+			stopReq = nil
+			beginStop("Stop command received.")
+		case <-force:
+			fmt.Printf("The server did not stop within %s. Forcing it to close; the newest changes may be lost.\n", cfg.stopTimeout)
+			killed = true
+			cmd.Process.Kill()
+		case <-s.exited:
+			select { // let the last log lines appear
+			case <-logDone:
+			case <-time.After(2 * time.Second):
+			}
+			return s.result(killed)
+		}
+	}
+}
+
+func (s *liveServer) result(killed bool) error {
+	log := filepath.Join(s.cfg.serverDir, "logs", "latest.log")
+	switch {
+	case killed:
+		return fmt.Errorf("the server had to be closed by force. See %s", log)
+	case s.waitErr != nil:
+		return fmt.Errorf("the server closed unexpectedly (%w). See %s", s.waitErr, log)
+	case s.saveErr.Load():
+		return fmt.Errorf("the server reported an error while saving the world. Do not delete your backups. See %s", log)
+	case !s.saved.Load():
+		return fmt.Errorf("the server closed without saving the world. See %s", log)
+	}
+	fmt.Println("\nThe world is saved and the server is stopped.")
+	return nil
+}
+
+var saveErrors = []string{"Failed to save chunk", "Failed to store chunk", "Failed to store entity chunk",
+	"Failed to save level", "Failed to save player data", "Exception stopping the server"}
+
+// logMessage drops the "[time] [thread/LEVEL]: " prefix. Checking the start of
+// the message means that chat text cannot imitate a server message.
+func logMessage(line string) string {
+	_, msg, _ := strings.Cut(line, "]: ")
+	return msg
+}
+
+func (s *liveServer) readLog(r io.Reader, ready chan<- struct{}) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	signalled := false
+	for {
+		b, err := br.ReadSlice('\n') // very long lines arrive in pieces
+		if len(b) > 0 {
+			line := strings.TrimRight(clean(string(b)), "\n")
+			fmt.Println(line)
+			msg := logMessage(line)
+			if !signalled && strings.HasPrefix(msg, "Done (") {
+				signalled = true
+				close(ready)
+			}
+			// Minecraft 26.4 prints no "saved" line. A good save is: saving
+			// began, no save error was logged, and Java exited with code 0.
+			if msg == "Saving worlds" {
+				s.saved.Store(true)
+			}
+			for _, bad := range saveErrors {
+				if strings.HasPrefix(msg, bad) {
+					s.saveErr.Store(true)
+				}
+			}
+		}
+		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
+			return
+		}
+	}
+}
+
+// announce reports "running" only after the server answers a real status ping.
+func (s *liveServer) announce() {
+	deadline := time.Now().Add(s.cfg.pingTimeout)
+	for {
+		_, err := pingServer(fmt.Sprintf("127.0.0.1:%d", s.cfg.port), 5*time.Second)
+		select {
+		case <-s.exited:
+			return
+		case <-s.stopReq:
+			return
+		default:
+		}
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			fmt.Printf("\nWARNING: Minecraft started but does not answer on port %d: %s\n", s.cfg.port, clean(err.Error()))
+			return
+		}
+		time.Sleep(time.Second)
+	}
+	s.online.Store(true)
+	fmt.Printf(`
+==================================================
+  SERVER IS RUNNING   Minecraft %s
+  This PC:       localhost:%d
+  From outside:  not tested (this version cannot check it yet)
+%s
+  Type a server command here, or "stop" to save and close.
+==================================================
+
+`, s.cfg.version, s.cfg.port, whitelistNote(s.cfg.serverDir))
+}
+
+func whitelistNote(serverDir string) string {
+	p, err := readProps(filepath.Join(serverDir, "server.properties"))
+	if err != nil {
+		return "  Whitelist:     unknown"
+	}
+	if v, _ := p.get("white-list"); v == "true" {
+		return "  Whitelist:     ON. Let a player in with: whitelist add NAME"
+	}
+	return "  Whitelist:     OFF. Anyone who can reach this PC can join. Turn it on with: whitelist on"
+}
