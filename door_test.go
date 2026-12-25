@@ -219,17 +219,17 @@ func pmpRouter(t *testing.T, mode string) (lifetimes *[]uint32) {
 				binary.BigEndian.PutUint16(a[42:], ext)
 				wrong := append([]byte(nil), a...)
 				wrong[24] ^= 1
+				*lifetimes = append(*lifetimes, binary.BigEndian.Uint32(q[4:]))
 				c.WriteTo(wrong, from) // someone else's nonce must be ignored
 				c.WriteTo(a, from)
-				*lifetimes = append(*lifetimes, binary.BigEndian.Uint32(q[4:]))
 			case q[1] == 0:
 				c.WriteTo([]byte{0, 128, 0, 0, 0, 0, 0, 1, 100, 64, 0, 9}, from)
 			case q[1] == 2:
 				a := []byte{0, 130, 0, 0, 0, 0, 0, 1}
 				a = append(a, q[4:6]...)
 				a = binary.BigEndian.AppendUint16(a, ext)
-				c.WriteTo(append(a, q[8:12]...), from)
 				*lifetimes = append(*lifetimes, binary.BigEndian.Uint32(q[8:]))
+				c.WriteTo(append(a, q[8:12]...), from)
 			}
 		}
 	}()
