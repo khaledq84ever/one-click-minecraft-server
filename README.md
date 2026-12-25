@@ -3,6 +3,10 @@
 Run the official Minecraft Java server on your own PC. One program, nothing to
 install first: it downloads the server from Mojang and a private copy of Java.
 
+## [⬇ Download for Windows: OneClickMinecraftServer.exe](https://github.com/khaledq84ever/one-click-minecraft-server/releases/latest/download/OneClickMinecraftServer.exe)
+
+Double-click the file to start your server. [All downloads](https://github.com/khaledq84ever/one-click-minecraft-server/releases/latest)
+
 **Status: in development.** It runs a real server on Windows and Linux, finds your
 public IP, and tests from the internet whether friends can reach it. It does **not**
 yet open your router or firewall for you. The plan is in [PROMPT.md](PROMPT.md), and
