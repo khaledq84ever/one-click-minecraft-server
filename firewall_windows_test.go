@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -25,15 +26,25 @@ func TestWindowsFirewall(t *testing.T) {
 	}
 	see("no rule", 25570, false, false)
 	// What Windows adds when the user chooses Cancel in its question.
-	if err := netsh("add", "rule", "name=java", "dir=in", "action=block", "program="+java, "protocol=TCP", "profile=any"); err != nil {
-		t.Fatal(err)
+	rule := func(name, program string) {
+		t.Helper()
+		out, err := exec.Command("powershell", "-NoProfile", "-Command", "New-NetFirewallRule -DisplayName '"+name+"' -Direction Inbound -Action Block -Protocol TCP -Program '"+program+"' | Out-Null").CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
 	}
+	otherJava := filepath.Join(filepath.Dir(longPath(java)), "other", "java.exe")
+	rule("OpenJDK Platform binary", longPath(java))
+	rule("OpenJDK Platform binary", otherJava) // same name, another program: must stay
 	see("blocked", 25570, false, true)
 	if err := firewallHelper([]string{"add", "25570", java}); err != nil {
 		t.Fatal(err)
 	}
 	see("allowed", 25570, true, false)
 	see("another port", 25571, false, false)
+	if s, err := readFirewall(ctx, otherJava, 25570); err != nil || !s.Blocked {
+		t.Fatalf("another program's rule was changed: %+v %v", s, err)
+	}
 	if err := removeFirewallRule(ctx); err != nil {
 		t.Fatal(err)
 	}

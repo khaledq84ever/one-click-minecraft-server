@@ -11,7 +11,7 @@ Run the official Minecraft Java server on your own Windows PC: download
 - Windows may show "Windows protected your PC", because the program is not signed.
   Compare the file with `SHA256SUMS.txt`, then choose More info, Run anyway.
 - The whitelist is on. Type `whitelist add YOUR_NAME` before you join.
-- On a home network you still have to forward the port in your router yourself. The
-  screen says which one.
+- If you agree, it opens the port in your router and in Windows Firewall. Some routers
+  do not allow this; the screen then says what to do by hand.
 - Tested on GitHub's Windows machines, not yet on a home PC. The `-arm64` file has
   never been run.
