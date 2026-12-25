@@ -24,20 +24,22 @@ type runConfig struct {
 	input                       <-chan string
 	stopTimeout, pingTimeout    time.Duration
 	detect                      func(context.Context) netReport // may be nil
+	outsideTest                 bool
 }
 
 type liveServer struct {
-	cfg     runConfig
-	cmd     *exec.Cmd
-	stdinMu sync.Mutex
-	stdin   io.WriteCloser
-	exited  chan struct{} // closed after waitErr is set
-	waitErr error
-	online  atomic.Bool
-	saved   atomic.Bool
-	saveErr atomic.Bool
-	stopReq chan struct{}
-	once    sync.Once
+	cfg         runConfig
+	cmd         *exec.Cmd
+	stdinMu     sync.Mutex
+	stdin       io.WriteCloser
+	exited      chan struct{} // closed after waitErr is set
+	waitErr     error
+	online      atomic.Bool
+	saved       atomic.Bool
+	saveErr     atomic.Bool
+	stopReq     chan struct{}
+	once        sync.Once
+	onlineSince time.Time // used only by announce
 }
 
 func (s *liveServer) send(line string) error {
@@ -208,16 +210,16 @@ func (s *liveServer) readLog(r io.Reader, ready chan<- struct{}) {
 // announce reports "running" only after the server answers a real status ping.
 func (s *liveServer) announce(ctx context.Context, network <-chan netReport) {
 	deadline := time.Now().Add(s.cfg.pingTimeout)
+	var local pingResult
 	for {
-		_, err := pingServer(fmt.Sprintf("127.0.0.1:%d", s.cfg.port), 5*time.Second)
-		select {
-		case <-s.exited:
+		var err error
+		since := time.Now()
+		local, err = pingServer(fmt.Sprintf("127.0.0.1:%d", s.cfg.port), 5*time.Second)
+		if s.stopping() {
 			return
-		case <-s.stopReq:
-			return
-		default:
 		}
 		if err == nil {
+			s.onlineSince = since
 			break
 		}
 		if time.Now().After(deadline) {
@@ -227,18 +229,62 @@ func (s *liveServer) announce(ctx context.Context, network <-chan netReport) {
 		time.Sleep(time.Second)
 	}
 	s.online.Store(true)
+	if s.cfg.detect == nil {
+		s.printScreen("  Friends join:  unknown")
+		return
+	}
 	var r netReport
-	lines := "  Friends join:  unknown"
-	if s.cfg.detect != nil {
+	select {
+	case <-s.exited:
+		return
+	case <-s.stopReq:
+		return
+	case r = <-network:
+	}
+	var test func(context.Context, netReport) netReport
+	if s.cfg.outsideTest {
+		test = func(ctx context.Context, r netReport) netReport {
+			return testReport(ctx, r, s.cfg.port, local, s.onlineSince)
+		}
+		done := make(chan netReport, 1)
+		go func() { done <- test(ctx, r) }()
 		select {
-		case <-s.exited:
+		case r = <-done:
+		case <-time.After(10 * time.Second): // waiting for a fresh answer takes up to a minute
+			early := r
+			early.test4, early.test6 = testRunning, testRunning
+			if s.stopping() {
+				return
+			}
+			s.printScreen(early.screen(s.cfg.port))
+			r = <-done // always arrives: the test ends with ctx
+			if s.stopping() || ctx.Err() != nil {
+				return
+			}
+			fmt.Printf("\nInternet test finished.\n%s\n\n", r.screen(s.cfg.port))
+			watchNetwork(ctx, os.Stdout, r, s.cfg.port, 5*time.Minute, test)
 			return
-		case <-s.stopReq:
-			return
-		case r = <-network:
-			lines = r.screen(s.cfg.port)
 		}
 	}
+	if s.stopping() || ctx.Err() != nil {
+		return
+	}
+	s.printScreen(r.screen(s.cfg.port))
+	watchNetwork(ctx, os.Stdout, r, s.cfg.port, 5*time.Minute, test)
+}
+
+func (s *liveServer) stopping() bool {
+	select {
+	case <-s.exited:
+		return true
+	case <-s.stopReq:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *liveServer) printScreen(lines string) {
 	fmt.Printf(`
 ==================================================
   SERVER IS RUNNING   Minecraft %s
@@ -249,7 +295,6 @@ func (s *liveServer) announce(ctx context.Context, network <-chan netReport) {
 ==================================================
 
 `, s.cfg.version, lines, s.cfg.port, whitelistNote(s.cfg.serverDir))
-	watchPublicIP(ctx, os.Stdout, r.public, s.cfg.port, 5*time.Minute)
 }
 
 func whitelistNote(serverDir string) string {

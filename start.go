@@ -76,13 +76,16 @@ func cmdStart(ctx context.Context, o options) error {
 		return err
 	}
 
+	if !o.noTest {
+		fmt.Println(outsideNotice)
+	}
 	fmt.Printf("Starting Minecraft %s on port %d with %d MB of memory...\n", st.Minecraft, port, ram)
 	return runServer(ctx, runConfig{
 		dataDir: o.dir, serverDir: serverDir, port: port, version: st.Minecraft,
 		bin:   java,
 		args:  []string{"-Xms512M", fmt.Sprintf("-Xmx%dM", ram), "-jar", "server.jar", "nogui"},
 		input: input, stopTimeout: 3 * time.Minute, pingTimeout: 30 * time.Second,
-		detect: detectNetwork,
+		detect: detectNetwork, outsideTest: !o.noTest,
 	})
 }
 

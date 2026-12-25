@@ -55,7 +55,7 @@ func TestClassify(t *testing.T) {
 		if r.kind != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, r.kind, c.want)
 		}
-		if strings.Contains(r.screen(25570), "OK") || strings.Contains(r.screen(25570), "tested from the internet: ") {
+		if strings.Contains(r.screen(25570), "OK") {
 			t.Errorf("%s: claims OK without an outside test", c.name)
 		}
 		shown := strings.Contains(r.friends(25570), "8.8.8.8:25570")
@@ -216,35 +216,5 @@ func TestDoctorHidesPublicIPs(t *testing.T) {
 				t.Errorf("leaks %s:\n%s", secret, b.String())
 			}
 		}
-	}
-}
-
-func TestWatchPublicIP(t *testing.T) {
-	hits := make(chan struct{}, 10000)
-	var out bytes.Buffer
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		io.WriteString(w, "9.9.9.9")
-		hits <- struct{}{}
-	}))
-	defer srv.Close()
-	defer func(s []string) { ipv4Services = s }(ipv4Services)
-	ipv4Services = []string{srv.URL}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		watchPublicIP(ctx, &out, netip.MustParseAddr("8.8.8.8"), 25565, 5*time.Millisecond)
-	}()
-	for range 3 {
-		<-hits
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("does not stop with the server")
-	}
-	if n := strings.Count(out.String(), "The new address for friends is 9.9.9.9 (NOT TESTED"); n != 1 {
-		t.Fatalf("announced %d times, want once: %s", n, out.String())
 	}
 }

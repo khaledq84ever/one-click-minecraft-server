@@ -47,9 +47,10 @@ type netFacts struct {
 
 type netReport struct {
 	netFacts
-	kind   linkKind
-	public netip.Addr // the IPv4 address to give to friends, if known
-	ipv6   netip.Addr // a public IPv6 address that is on this PC
+	kind         linkKind
+	public       netip.Addr // the IPv4 address to give to friends, if known
+	ipv6         netip.Addr // a public IPv6 address that is on this PC
+	test4, test6 outcome
 }
 
 var cgnatRange = netip.MustParsePrefix("100.64.0.0/10")
@@ -247,6 +248,9 @@ func joinAddress(a netip.Addr, port int) string {
 // friends describes the public address without claiming that it works: only a
 // test from the internet can show that.
 func (r netReport) friends(port int) string {
+	if r.public.IsValid() && r.test4 == reachable { // proof beats any guess about the network
+		return joinAddress(r.public, port) + "   " + r.test4.String()
+	}
 	switch r.kind {
 	case kindOffline:
 		return "unknown (could not find the public IP)"
@@ -256,10 +260,18 @@ func (r netReport) friends(port int) string {
 	if !r.public.IsValid() {
 		return "unknown (the lookup services saw different addresses)"
 	}
-	return joinAddress(r.public, port) + "   NOT TESTED from the internet"
+	return joinAddress(r.public, port) + "   " + r.test4.String()
 }
 
 func (r netReport) advice(port int) string {
+	switch r.test4 {
+	case reachable:
+		return "Give friends the address above. It shows them your public IP."
+	case testRunning:
+		return "Wait for the test result, which appears below."
+	case otherServer:
+		return fmt.Sprintf("Port %d at your public IP leads to another Minecraft server. Point the router's port forwarding to %s, or start again with a different --port.", port, r.lan)
+	}
 	if r.wsl && r.kind != kindDirect {
 		return "This runs inside WSL, which has its own network. Run the Windows version of this tool instead."
 	}
@@ -268,11 +280,15 @@ func (r netReport) advice(port int) string {
 		router = "your router (http://" + r.router.String() + ")"
 	}
 	forward := fmt.Sprintf("In %s, forward TCP port %d to %s.", router, port, r.lan)
+	when := "If friends cannot join,"
+	if r.test4 == unreachable {
+		when = "Something blocks the port:"
+	}
 	switch r.kind {
 	case kindOffline:
 		return "Check the internet connection. Players on the same network can still join."
 	case kindDirect:
-		return fmt.Sprintf("The public IP is on this PC. If friends cannot join, allow TCP port %d in its firewall and, on a VPS, in the provider's control panel.", port)
+		return fmt.Sprintf("The public IP is on this PC. %s allow TCP port %d in its firewall and, on a VPS, in the provider's control panel.", when, port)
 	case kindNAT:
 		return "Your router has a real public IP. " + forward
 	case kindCGNAT:
@@ -292,32 +308,10 @@ func (r netReport) advice(port int) string {
 func (r netReport) screen(port int) string {
 	s := "  Friends join:  " + r.friends(port)
 	if r.ipv6.IsValid() {
-		s += "\n  On IPv6:       " + joinAddress(r.ipv6, port) + "   NOT TESTED from the internet"
+		s += "\n  On IPv6:       " + joinAddress(r.ipv6, port) + "   " + r.test6.String()
 	}
 	if r.lan.IsPrivate() {
 		s += "\n  Same Wi-Fi:    " + joinAddress(r.lan, port)
 	}
 	return s + "\n  What to do:    " + r.advice(port)
-}
-
-// watchPublicIP reports a changed address. Home connections often get a new one.
-func watchPublicIP(ctx context.Context, w io.Writer, first netip.Addr, port int, every time.Duration) {
-	if !first.IsValid() {
-		return
-	}
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	last := first
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-		now := publicIPs(ctx, "tcp4", ipv4Services)
-		if ctx.Err() == nil && len(now) == 1 && now[0] != last {
-			last = now[0]
-			fmt.Fprintf(w, "\nYour public IP changed. The new address for friends is %s (NOT TESTED from the internet)\n\n", joinAddress(last, port))
-		}
-	}
 }

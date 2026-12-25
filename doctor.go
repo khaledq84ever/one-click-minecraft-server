@@ -29,9 +29,17 @@ func cmdDoctor(ctx context.Context, o options) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	server := "not answering on this PC"
+	server := "no server is running, so the internet test was skipped"
 	if p, err := pingServer(fmt.Sprintf("127.0.0.1:%d", port), 3*time.Second); err == nil {
 		server = "Minecraft " + clean(p.Version.Name) + " answers on this PC"
+		if !o.noTest {
+			fmt.Println(outsideNotice)
+			fmt.Println("Testing (seconds, or about a minute if a recent answer must expire first)...")
+			r = testReport(ctx, r, port, p, time.Now().Add(-5*time.Second))
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 	} else if !portFree(port) {
 		server = "the port is in use, but not by a Minecraft server that answers"
 	}
@@ -87,8 +95,8 @@ func printDoctor(w io.Writer, r netReport, port int, server string, hide bool) {
 		if hide {
 			a = "(hidden)"
 		}
-		fmt.Fprintf(w, "  Friends on IPv6:  %s   NOT TESTED from the internet\n", a)
+		fmt.Fprintf(w, "  Friends on IPv6:  %s   %s\n", a, r.test6)
 	}
 	fmt.Fprintf(w, "\n  What to do: %s\n", advice)
-	fmt.Fprintln(w, "\n  Not checked yet: firewalls, and a test from the internet.")
+	fmt.Fprintln(w, "\n  Not checked yet: the firewall rules on this PC.")
 }

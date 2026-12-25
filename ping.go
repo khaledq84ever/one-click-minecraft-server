@@ -14,7 +14,10 @@ import (
 )
 
 type pingResult struct {
-	Version struct{ Name string }
+	Version struct {
+		Name     string
+		Protocol int
+	}
 	Players struct{ Online, Max int }
 }
 

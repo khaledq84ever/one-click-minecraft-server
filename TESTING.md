@@ -13,4 +13,6 @@
 | 2026-12-25 | Linux x64 server with its own public IPv4 and IPv6 | `doctor` and the start screen show the real addresses, type "direct" | pass |
 | 2026-12-25 | Fake router | UPnP address query: public, CGNAT, no link, errors, reply pointing to another host | pass |
 | - | Home network | `doctor` with a real router, CGNAT, double NAT, VPN, WSL | untested |
-| - | Any | Opening router and firewall, test from the internet | not built yet |
+| 2026-12-25 | Linux x64 server with its own public IPv4 and IPv6 | Test from the internet with the real services: running server OK on IPv4 and IPv6, closed port not reachable | pass |
+| 2026-12-25 | Fake status services | Old cached answers, wrong PC clock, one or both services down, another server answering, IPv6 failure | pass |
+| - | Any | Opening router and firewall | not built yet |

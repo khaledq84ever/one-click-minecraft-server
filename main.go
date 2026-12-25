@@ -12,7 +12,7 @@ import (
 	"syscall"
 )
 
-var version = "0.2.0-dev"
+var version = "0.3.0-dev"
 
 const usage = `One Click Minecraft Server
 
@@ -34,6 +34,7 @@ type options struct {
 	ramMB      int
 	acceptEULA bool
 	hideIP     bool
+	noTest     bool
 }
 
 func main() {
@@ -66,6 +67,7 @@ func run(ctx context.Context, args []string) error {
 	fs.IntVar(&o.ramMB, "ram", 0, "server memory in MB (default: chosen for this PC)")
 	fs.BoolVar(&o.acceptEULA, "accept-eula", false, "you have read and accept https://aka.ms/MinecraftEULA")
 	fs.BoolVar(&o.hideIP, "hide-ip", false, "doctor: hide public addresses, so the output is safe to share")
+	fs.BoolVar(&o.noTest, "no-external-test", false, "do not ask mcstatus.io and mcsrvstat.us to test your public address")
 	fs.Usage = func() { fmt.Fprint(fs.Output(), usage); fs.PrintDefaults() }
 	if err := fs.Parse(args); err != nil {
 		return err
