@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,9 +83,17 @@ func cmdStart(ctx context.Context, o options) error {
 	if !o.noTest {
 		fmt.Println(outsideNotice)
 	}
-	if _, err := os.Stat(filepath.Join(serverDir, "logs")); err != nil && runtime.GOOS == "windows" {
-		fmt.Println("Windows may ask if Java can use the network. Tick both boxes and choose Allow, or friends cannot join.")
+	allowed, err := askOpenPort(ctx, o, port, input)
+	if err != nil {
+		return err
 	}
+	if allowed {
+		if err := openFirewall(ctx, java, port); err != nil {
+			fmt.Println("WARNING: the firewall was not changed:", clean(err.Error()))
+		}
+	}
+	door := &routerDoor{port: port}
+	defer door.close()
 	fmt.Printf("Starting Minecraft %s on port %d with %d MB of memory...\n", st.Minecraft, port, ram)
 	return runServer(ctx, runConfig{
 		dataDir: o.dir, serverDir: serverDir, port: port, version: st.Minecraft,
@@ -95,7 +102,16 @@ func cmdStart(ctx context.Context, o options) error {
 			"-Dstdin.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
 			"-jar", "server.jar", "nogui"},
 		input: input, stopTimeout: 3 * time.Minute, pingTimeout: 30 * time.Second,
-		detect: detectNetwork, outsideTest: !o.noTest,
+		detect: func(ctx context.Context) netReport {
+			r := detectNetwork(ctx)
+			if allowed {
+				r.door = door.open(ctx, r)
+			} else {
+				r.door = readDoor(ctx, r, port)
+			}
+			return r
+		},
+		outsideTest: !o.noTest,
 	})
 }
 

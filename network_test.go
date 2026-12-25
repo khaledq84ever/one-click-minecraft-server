@@ -187,7 +187,8 @@ func TestRouterWAN(t *testing.T) {
 		{"points to another host", "8.8.8.8", "http://192.168.77.1/desc.xml", ""}} {
 		t.Run(c.name, func(t *testing.T) {
 			fakeRouter(t, c.wan, c.location)
-			router, wan := routerWAN(context.Background(), lo)
+			g, wan, _ := findIGD(context.Background(), lo)
+			router := g.host
 			if c.want == "" {
 				if wan.IsValid() {
 					t.Fatalf("got %s", wan)

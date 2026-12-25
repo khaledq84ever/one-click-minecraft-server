@@ -113,6 +113,7 @@ func (r *realTool) boot(extra ...string) *realRun {
 	f.Close()
 	if r.logs == 1 {
 		fmt.Fprintln(run.in, "y") // the EULA question; later starts must not ask
+		fmt.Fprintln(run.in, "y") // "may this tool open the port?", if asked
 	}
 	go func() { run.done <- run.cmd.Wait() }()
 	r.t.Cleanup(func() { run.cmd.Process.Kill() })

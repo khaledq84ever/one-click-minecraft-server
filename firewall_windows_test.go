@@ -1,0 +1,51 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// Changes the real Windows Firewall for a file that is not Java, then undoes it.
+func TestWindowsFirewall(t *testing.T) {
+	if !isAdmin() || os.Getenv("CI") == "" {
+		t.Skip("only on a test machine, as administrator")
+	}
+	java := filepath.Join(t.TempDir(), "with space", "java.exe")
+	os.MkdirAll(filepath.Dir(java), 0o755)
+	os.WriteFile(java, []byte("x"), 0o755)
+	ctx := t.Context()
+	see := func(what string, port int, allowed, blocked bool) {
+		t.Helper()
+		s, err := readFirewall(ctx, java, port)
+		t.Logf("%s: %+v", what, s)
+		if err != nil || s.Allowed != allowed || s.Blocked != blocked {
+			t.Fatalf("%s: %+v %v", what, s, err)
+		}
+	}
+	see("no rule", 25570, false, false)
+	// What Windows adds when the user chooses Cancel in its question.
+	if err := netsh("add", "rule", "name=java", "dir=in", "action=block", "program="+java, "protocol=TCP", "profile=any"); err != nil {
+		t.Fatal(err)
+	}
+	see("blocked", 25570, false, true)
+	if err := firewallHelper([]string{"add", "25570", java}); err != nil {
+		t.Fatal(err)
+	}
+	see("allowed", 25570, true, false)
+	see("another port", 25571, false, false)
+	if err := removeFirewallRule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	see("removed", 25570, false, false)
+	for _, bad := range [][]string{{}, {"add"}, {"add", "0", java}, {"add", "25570 remoteip=any", java}, {"add", "25570", "java.exe"}, {"add", "25570", filepath.Join(filepath.Dir(java), "other.exe")}} {
+		if firewallHelper(bad) == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	if gw := defaultGateway(); !gw.IsValid() {
+		t.Error("no gateway")
+	} else {
+		t.Log("gateway is private:", gw.IsPrivate())
+	}
+}

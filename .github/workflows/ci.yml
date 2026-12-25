@@ -25,6 +25,17 @@ jobs:
       - run: go test -count=1 -v .
       - name: Official server, real boot
         run: go test -tags real -run Real -count=1 -v -timeout 5m .
+  router:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -yqq miniupnpd-nftables nftables
+      - run: go test -c -tags router -o router.test .
+      - run: sudo env "PATH=$PATH" scripts/routertest.sh ./router.test
   windows-program:
     runs-on: ubuntu-latest
     timeout-minutes: 10
