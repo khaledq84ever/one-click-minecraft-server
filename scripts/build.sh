@@ -12,4 +12,6 @@ build windows amd64 OneClickMinecraftServer.exe
 build windows arm64 OneClickMinecraftServer-arm64.exe
 build linux amd64 OneClickMinecraftServer-linux-x64
 build linux arm64 OneClickMinecraftServer-linux-arm64
+build darwin arm64 OneClickMinecraftServer-macos-arm64
+build darwin amd64 OneClickMinecraftServer-macos-x64
 cd dist && sha256sum OneClick* | tee SHA256SUMS.txt

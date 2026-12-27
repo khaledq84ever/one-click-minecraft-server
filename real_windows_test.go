@@ -55,11 +55,23 @@ func consoleAction(t *testing.T, action string, pid int) {
 	self, _ := os.Executable()
 	cmd := exec.Command(self)
 	cmd.Env = append(os.Environ(), "CONSOLE_ACTION="+action, "CONSOLE_PID="+strconv.Itoa(pid))
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	// The helper is attached to the window that it closes. The classic console
+	// ends it too, with STATUS_CONTROL_C_EXIT.
+	if action == "close" && cmd.ProcessState != nil && uint32(cmd.ProcessState.ExitCode()) == 0xc000013a && strings.Contains(string(out), "console window") {
+		err = nil
+	}
+	if err != nil {
 		t.Fatalf("%s: %v %s", action, err, out)
 	} else {
 		t.Logf("%s: %s", action, out)
 	}
+}
+
+func killJava(r *realTool) error {
+	cmd := exec.Command("powershell", "-NoProfile", "-Command", `Get-Process java | Where-Object { $_.Path -like ($env:OCMS_DATA + '\*') } | Stop-Process -Force`)
+	cmd.Env = append(os.Environ(), "OCMS_DATA="+longPath(r.data))
+	return cmd.Run()
 }
 
 func realConsole(t *testing.T, r *realTool) {

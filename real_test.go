@@ -232,6 +232,15 @@ func TestRealServer(t *testing.T) {
 	}
 	c.needMark(m + "k")
 	t.Log("ok: the world survives a killed tool")
+	if err := killJava(r); err != nil {
+		t.Fatal("cannot end Java: ", err)
+	}
+	waitFor(t, 2*time.Minute, "Minecraft runs again after a crash", func() bool {
+		b, _ := os.ReadFile(c.log)
+		return strings.Count(string(b), "SERVER IS RUNNING") >= 2 && strings.Contains(string(b), "CRASH:")
+	})
+	c.needMark(m + "k")
+	t.Log("ok: starts again after a crash")
 	if runtime.GOOS == "windows" {
 		c.send("stop")
 	} else {
