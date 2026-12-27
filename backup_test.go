@@ -181,11 +181,14 @@ func TestRestartAfterCrash(t *testing.T) {
 	t.Run("again, then gives up", func(t *testing.T) {
 		input, cfg, done := run("ok")
 		for i := range 3 {
-			if i > 0 {
-				time.Sleep(100 * time.Millisecond)
+			before := read(controlPath(cfg.dataDir))
+			input <- "boom"
+			for i < 2 && (read(controlPath(cfg.dataDir)) == before || read(controlPath(cfg.dataDir)) == "") {
+				time.Sleep(10 * time.Millisecond) // until the next server has its own token
+			}
+			if i < 2 {
 				waitStatus(t, cfg.dataDir, "RUNNING")
 			}
-			input <- "boom"
 		}
 		if err := <-done; err == nil || !strings.Contains(err.Error(), "crashed 3 times") || !strings.Contains(err.Error(), "memory") {
 			t.Fatal(err)
@@ -322,4 +325,24 @@ func TestDailyBackup(t *testing.T) {
 	count(2)
 	cancel()
 	<-ended
+}
+
+func TestOwnerIsFoundLater(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	s := &liveServer{cfg: runConfig{owner: "late"}, stdin: w, exited: make(chan struct{}), stopReq: make(chan struct{}), listed: make(chan bool, 1)}
+	done := make(chan struct{})
+	go func() { defer close(done); s.letOwnerIn(time.Millisecond) }()
+	sc := bufio.NewScanner(r)
+	for _, found := range []bool{false, true} {
+		if !sc.Scan() || sc.Text() != "whitelist add late" {
+			t.Fatal(sc.Text())
+		}
+		s.listed <- found
+	}
+	<-done
 }

@@ -99,14 +99,10 @@ func cmdStart(ctx context.Context, o options) error {
 			fmt.Println("WARNING: the firewall was not changed:", clean(err.Error()))
 		}
 	}
-	var firstCommands []string
+	owner := ""
 	if firstTime {
-		name, err := askPlayerName(ctx, input, time.Minute)
-		if err != nil {
+		if owner, err = askPlayerName(ctx, input, time.Minute); err != nil {
 			return err
-		}
-		if name != "" {
-			firstCommands = []string{"whitelist add " + name}
 		}
 	}
 	door := &routerDoor{port: port}
@@ -128,7 +124,7 @@ func cmdStart(ctx context.Context, o options) error {
 			}
 			return r
 		},
-		outsideTest: !o.noTest, autoBackup: !o.noBackup, firstCommands: firstCommands,
+		outsideTest: !o.noTest, autoBackup: !o.noBackup, owner: owner,
 	})
 }
 

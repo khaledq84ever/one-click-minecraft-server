@@ -185,10 +185,14 @@ func TestRealServer(t *testing.T) {
 	if runtime.GOOS == "windows" && isAdmin() && !strings.Contains(doctor, "Windows Firewall allows this port") {
 		t.Fatal("the firewall rule is missing")
 	}
-	waitFor(t, 30*time.Second, "the owner is on the whitelist", func() bool { return fileHas(a.log, "Added jeb_ to the whitelist") })
+	defer func() {
+		if t.Failed() {
+			a.dump()
+		}
+	}()
+	waitFor(t, 90*time.Second, "the owner is on the whitelist", func() bool { return fileHas(a.log, "Added jeb_ to the whitelist") })
 	a.mark(m)
 	if out := r.command("backup"); !strings.Contains(out, "Saved:") {
-		a.dump()
 		t.Fatal(out)
 	}
 	waitFor(t, 10*time.Second, "saving is on again", func() bool { return fileHas(a.log, "Automatic saving is now enabled") })

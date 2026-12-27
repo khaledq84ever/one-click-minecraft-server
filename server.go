@@ -25,7 +25,7 @@ type runConfig struct {
 	detect                      func(context.Context) netReport // may be nil
 	outsideTest                 bool
 	autoBackup                  bool
-	firstCommands               []string // typed once when the server is ready
+	owner                       string // put on the whitelist when the server is ready
 }
 
 type liveServer struct {
@@ -44,6 +44,7 @@ type liveServer struct {
 	crashed     atomic.Bool  // Minecraft logged a fatal error
 	hint        atomic.Value // string: the likely cause of a crash
 	flushed     chan bool    // result of "save-all"
+	listed      chan bool    // result of "whitelist add"
 	backupMu    sync.Mutex
 	stopReq     chan struct{}
 	once        sync.Once
@@ -83,7 +84,7 @@ func runServer(ctx context.Context, cfg runConfig) error {
 	if err != nil {
 		return fmt.Errorf("cannot start Java: %w", err)
 	}
-	s := &liveServer{cfg: cfg, cmd: cmd, stdin: inW, exited: make(chan struct{}), stopReq: make(chan struct{}), flushed: make(chan bool, 1)}
+	s := &liveServer{cfg: cfg, cmd: cmd, stdin: inW, exited: make(chan struct{}), stopReq: make(chan struct{}), flushed: make(chan bool, 1), listed: make(chan bool, 1)}
 	go func() {
 		s.waitErr = cmd.Wait()
 		close(s.exited)
@@ -139,8 +140,8 @@ func runServer(ctx context.Context, cfg runConfig) error {
 		select {
 		case <-ready:
 			ready = nil
-			for _, line := range cfg.firstCommands {
-				s.send(line)
+			if cfg.owner != "" {
+				go s.letOwnerIn(20 * time.Second)
 			}
 			go s.announce(netCtx, network)
 		case line, ok := <-input:
@@ -258,6 +259,12 @@ func (s *liveServer) readLog(r io.Reader, ready chan<- struct{}) {
 				case s.flushed <- reply == "Saved the game":
 				default:
 				}
+			case strings.HasPrefix(reply, "Added ") && strings.HasSuffix(reply, " to the whitelist"),
+				reply == "Player is already whitelisted", reply == "That player does not exist":
+				select {
+				case s.listed <- reply != "That player does not exist":
+				default:
+				}
 			}
 			if h := crashHint(line, msg); h != "" {
 				s.hint.Store(h)
@@ -338,6 +345,33 @@ func (s *liveServer) announce(ctx context.Context, network <-chan netReport) {
 	}
 	s.printScreen(r.screen(s.cfg.port))
 	watchNetwork(ctx, os.Stdout, r, s.cfg.port, 5*time.Minute, s.cfg.detect, test)
+}
+
+// letOwnerIn tries a few times: Minecraft also says "That player does not
+// exist" when Mojang's name service is busy.
+func (s *liveServer) letOwnerIn(pause time.Duration) {
+	for try := 0; try < 3; try++ {
+		if try > 0 {
+			select {
+			case <-s.exited:
+				return
+			case <-time.After(pause):
+			}
+		}
+		if s.stopping() || s.send("whitelist add "+s.cfg.owner) != nil {
+			return
+		}
+		select {
+		case <-s.exited:
+			return
+		case ok := <-s.listed:
+			if ok {
+				return
+			}
+		case <-time.After(30 * time.Second):
+		}
+	}
+	fmt.Printf("\nWARNING: Minecraft could not find the player %s, so you cannot join yet.\nCheck the name, then type: whitelist add NAME\n", s.cfg.owner)
 }
 
 func (s *liveServer) typedBackup() {

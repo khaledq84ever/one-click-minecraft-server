@@ -40,7 +40,7 @@ func superviseServer(ctx context.Context, cfg runConfig) error {
 		if !waitUnlessStopped(ctx, cfg.input, wait) {
 			return err
 		}
-		cfg.firstCommands = nil
+		cfg.owner = ""
 	}
 }
 
