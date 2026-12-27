@@ -179,14 +179,16 @@ func TestKeepOpen(t *testing.T) {
 }
 
 // pmpRouter speaks PCP or only NAT-PMP on 127.0.0.1.
-func pmpRouter(t *testing.T, mode string) (lifetimes *[]uint32) {
+func pmpRouter(t *testing.T, mode string) (lifetimes func() string) {
 	c, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	old := pmpPort
 	pmpPort = uint16(c.LocalAddr().(*net.UDPAddr).Port)
-	lifetimes = new([]uint32)
+	var mu sync.Mutex
+	var seen []uint32
+	note := func(b []byte) { mu.Lock(); seen = append(seen, binary.BigEndian.Uint32(b)); mu.Unlock() }
 	done := make(chan struct{})
 	t.Cleanup(func() { c.Close(); <-done; pmpPort = old })
 	go func() {
@@ -219,7 +221,7 @@ func pmpRouter(t *testing.T, mode string) (lifetimes *[]uint32) {
 				binary.BigEndian.PutUint16(a[42:], ext)
 				wrong := append([]byte(nil), a...)
 				wrong[24] ^= 1
-				*lifetimes = append(*lifetimes, binary.BigEndian.Uint32(q[4:]))
+				note(q[4:])
 				c.WriteTo(wrong, from) // someone else's nonce must be ignored
 				c.WriteTo(a, from)
 			case q[1] == 0:
@@ -228,12 +230,12 @@ func pmpRouter(t *testing.T, mode string) (lifetimes *[]uint32) {
 				a := []byte{0, 130, 0, 0, 0, 0, 0, 1}
 				a = append(a, q[4:6]...)
 				a = binary.BigEndian.AppendUint16(a, ext)
-				*lifetimes = append(*lifetimes, binary.BigEndian.Uint32(q[8:]))
+				note(q[8:])
 				c.WriteTo(append(a, q[8:12]...), from)
 			}
 		}
 	}()
-	return lifetimes
+	return func() string { mu.Lock(); defer mu.Unlock(); return fmt.Sprint(seen) }
 }
 
 func TestPMP(t *testing.T) {
@@ -253,7 +255,7 @@ func TestPMP(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got := fmt.Sprint(*lifetimes); got != c.lifetimes {
+			if got := lifetimes(); got != c.lifetimes {
 				t.Errorf("lifetimes %s, want %s", got, c.lifetimes)
 			}
 		})
