@@ -23,6 +23,8 @@ jobs:
           go-version: stable
       - run: go vet -tags real .
       - run: go test -count=1 -v .
+      - if: matrix.os == 'ubuntu-latest'
+        run: go test -race -count=3 .
       - name: Official server, real boot
         run: go test -tags real -run Real -count=1 -v -timeout 9m .
   router:
