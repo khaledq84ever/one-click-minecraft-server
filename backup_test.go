@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -277,4 +278,48 @@ func TestInternetComesBack(t *testing.T) {
 	if n, _ := r.Read(buf); !strings.Contains(string(buf[:n]), "works now") || !strings.Contains(string(buf[:n]), "8.8.8.8") {
 		t.Fatal(string(buf[:n]))
 	}
+}
+
+func TestDailyBackup(t *testing.T) {
+	data, server := fakeWorld(t)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	s := &liveServer{cfg: runConfig{dataDir: data, serverDir: server}, stdin: w,
+		exited: make(chan struct{}), stopReq: make(chan struct{}), flushed: make(chan bool, 1)}
+	s.ready.Store(true)
+	go func() { // a Minecraft that always saves
+		sc := bufio.NewScanner(r)
+		for sc.Scan() {
+			if sc.Text() == "save-all flush" {
+				s.flushed <- true
+			}
+		}
+	}()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ended := make(chan struct{})
+	go func() { defer close(ended); s.autoBackup(ctx, 10*time.Millisecond) }()
+	count := func(want int) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); len(listBackups(data)) < want && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(100 * time.Millisecond) // more would be wrong
+		if got := listBackups(data); len(got) != want {
+			t.Fatal(got)
+		}
+	}
+	count(1)
+	yesterday := time.Now().Add(-25 * time.Hour)
+	first := listBackups(data)[0]
+	old := filepath.Join(backupsDir(data), "2026-01-01_00-00-00_auto.zip")
+	os.Rename(first, old)
+	os.Chtimes(old, yesterday, yesterday)
+	count(2)
+	cancel()
+	<-ended
 }
