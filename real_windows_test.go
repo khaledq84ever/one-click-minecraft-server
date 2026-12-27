@@ -68,10 +68,17 @@ func consoleAction(t *testing.T, action string, pid int) {
 	}
 }
 
+// killJava ends only the Java inside the test's own folder. Windows may report
+// that folder by its short or its long name.
 func killJava(r *realTool) error {
-	cmd := exec.Command("powershell", "-NoProfile", "-Command", `Get-Process java | Where-Object { $_.Path -like ($env:OCMS_DATA + '\*') } | Stop-Process -Force`)
-	cmd.Env = append(os.Environ(), "OCMS_DATA="+longPath(r.data))
-	return cmd.Run()
+	cmd := exec.Command("powershell", "-NoProfile", "-Command", `$all=@(Get-Process java -ErrorAction SilentlyContinue)
+$mine=@($all | Where-Object { $_.Path -and ($_.Path.StartsWith($env:OCMS_LONG+'\','OrdinalIgnoreCase') -or $_.Path.StartsWith($env:OCMS_DATA+'\','OrdinalIgnoreCase')) })
+if($mine.Count -eq 0){ $all | ForEach-Object { "other: " + $_.Path }; "wanted: $env:OCMS_LONG or $env:OCMS_DATA"; exit 1 }
+$mine | Stop-Process -Force -ErrorAction Stop; "ended $($mine.Count)"`)
+	cmd.Env = append(os.Environ(), "OCMS_LONG="+longPath(r.data), "OCMS_DATA="+r.data)
+	out, err := cmd.CombinedOutput()
+	r.t.Logf("%s", out)
+	return err
 }
 
 func realConsole(t *testing.T, r *realTool) {

@@ -235,6 +235,11 @@ func TestRealServer(t *testing.T) {
 	if err := killJava(r); err != nil {
 		t.Fatal("cannot end Java: ", err)
 	}
+	defer func() {
+		if t.Failed() {
+			c.dump()
+		}
+	}()
 	waitFor(t, 2*time.Minute, "Minecraft runs again after a crash", func() bool {
 		b, _ := os.ReadFile(c.log)
 		return strings.Count(string(b), "SERVER IS RUNNING") >= 2 && strings.Contains(string(b), "CRASH:")
