@@ -121,7 +121,7 @@ func TestWatchNetwork(t *testing.T) {
 			var out bytes.Buffer
 			tests := 0
 			r := netReport{public: netip.MustParseAddr(c.first), test4: unreachable}
-			watchNetwork(ctx, &out, r, 25565, 5*time.Millisecond, func(_ context.Context, r netReport) netReport {
+			watchNetwork(ctx, &out, r, 25565, 5*time.Millisecond, nil, func(_ context.Context, r netReport) netReport {
 				if tests++; tests >= 3 {
 					r.test4 = reachable
 				} else {

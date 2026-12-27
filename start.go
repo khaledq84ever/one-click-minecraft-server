@@ -3,12 +3,12 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,6 +68,13 @@ func cmdStart(ctx context.Context, o options) error {
 		fmt.Printf("WARNING: --ram %d is more than the %d MB free now. The PC may become slow or the server may be killed.\n", ram, avail)
 	}
 
+	firstTime := !hasWorld(serverDir)
+	tidyBackups(o.dir)
+	if !o.noUpdate {
+		if err := offerUpdate(ctx, o.dir, serverDir, input, 30*time.Second); err != nil {
+			return err
+		}
+	}
 	st, err := ensureServerJar(ctx, o.dir, serverDir)
 	if err != nil {
 		return err
@@ -92,10 +99,20 @@ func cmdStart(ctx context.Context, o options) error {
 			fmt.Println("WARNING: the firewall was not changed:", clean(err.Error()))
 		}
 	}
+	var firstCommands []string
+	if firstTime {
+		name, err := askPlayerName(ctx, input, time.Minute)
+		if err != nil {
+			return err
+		}
+		if name != "" {
+			firstCommands = []string{"whitelist add " + name}
+		}
+	}
 	door := &routerDoor{port: port}
 	defer door.close()
 	fmt.Printf("Starting Minecraft %s on port %d with %d MB of memory...\n", st.Minecraft, port, ram)
-	return runServer(ctx, runConfig{
+	return superviseServer(ctx, runConfig{
 		dataDir: o.dir, serverDir: serverDir, port: port, version: st.Minecraft,
 		bin: java,
 		args: []string{"-Xms512M", fmt.Sprintf("-Xmx%dM", ram),
@@ -111,8 +128,22 @@ func cmdStart(ctx context.Context, o options) error {
 			}
 			return r
 		},
-		outsideTest: !o.noTest,
+		outsideTest: !o.noTest, autoBackup: !o.noBackup, firstCommands: firstCommands,
 	})
+}
+
+var playerName = regexp.MustCompile(`^[a-z0-9_]{3,16}$`) // ask gives lower case; Minecraft ignores case
+
+// askPlayerName lets the owner in: new servers have the whitelist on.
+func askPlayerName(ctx context.Context, input <-chan string, wait time.Duration) (string, error) {
+	fmt.Println("\nOnly players on the whitelist can join.")
+	for {
+		a, err := askBriefly(ctx, input, "Your Minecraft player name (Enter = skip): ", wait)
+		if err != nil || a == "" || playerName.MatchString(a) {
+			return a, err
+		}
+		fmt.Println("A player name has 3 to 16 letters, digits or _.")
+	}
 }
 
 // consoleInput is shared: only one reader may own the keyboard.
@@ -233,27 +264,21 @@ func chooseRAM(total, avail int) (int, error) {
 }
 
 func ensureServerJar(ctx context.Context, dataDir, serverDir string) (state, error) {
-	statePath := filepath.Join(dataDir, "state.json")
 	jar := filepath.Join(serverDir, "server.jar")
-	var st state
-	raw, err := os.ReadFile(statePath)
-	switch {
-	case err == nil:
-		if err := json.Unmarshal(raw, &st); err != nil || st.Minecraft == "" || st.JarSHA1 == "" || st.JavaMajor == 0 {
-			return st, fmt.Errorf("%s is damaged, so the world's Minecraft version is unknown. Restore that file from a copy", statePath)
-		}
-	case errors.Is(err, os.ErrNotExist):
-		if _, err := os.Stat(filepath.Join(serverDir, "world")); err == nil {
-			return st, fmt.Errorf("this folder has a world but %s is missing, so its Minecraft version is unknown. Restore that file, or use another folder with --dir", statePath)
+	st, err := readState(dataDir)
+	fresh := errors.Is(err, os.ErrNotExist)
+	if fresh {
+		if hasWorld(serverDir) {
+			return st, fmt.Errorf("this folder has a world but %s is missing, so its Minecraft version is unknown. Restore that file, or use another folder with --dir", filepath.Join(dataDir, "state.json"))
 		}
 		fmt.Println("Looking up the latest official Minecraft version...")
-		if st, err = latestRelease(ctx); err != nil {
+		if st, err = latestRelease(ctx, fetchJSON); err != nil {
 			return st, err
 		}
 		if err := checkDisk(dataDir, 2048); err != nil {
 			return st, err
 		}
-	default:
+	} else if err != nil {
 		return st, err
 	}
 	if fileHashMatches(jar, "sha1", st.JarSHA1) != nil {
@@ -261,9 +286,8 @@ func ensureServerJar(ctx context.Context, dataDir, serverDir string) (state, err
 			return st, err
 		}
 	}
-	if raw == nil {
-		b, _ := json.MarshalIndent(st, "", "  ")
-		if err := writeFileAtomic(statePath, append(b, '\n'), 0o644); err != nil {
+	if fresh {
+		if err := writeState(dataDir, st); err != nil {
 			return st, err
 		}
 	}

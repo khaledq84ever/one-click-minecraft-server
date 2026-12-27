@@ -13,8 +13,6 @@ import (
 	"strings"
 )
 
-const maxExtracted = 2 << 30
-
 // extractor writes through os.Root, so nothing can land outside the target,
 // even through a symlink created by an earlier entry.
 type extractor struct {
@@ -22,7 +20,8 @@ type extractor struct {
 	left int64
 }
 
-func extract(archive, dest string) error {
+// extract refuses archives that unpack to more than limit bytes.
+func extract(archive, dest string, limit int64) error {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}
@@ -31,7 +30,7 @@ func extract(archive, dest string) error {
 		return err
 	}
 	defer root.Close()
-	x := &extractor{root, maxExtracted}
+	x := &extractor{root, limit}
 	if strings.HasSuffix(archive, ".zip") {
 		return x.zip(archive)
 	}

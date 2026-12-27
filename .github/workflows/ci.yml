@@ -13,9 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, ubuntu-24.04-arm, windows-11-arm, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -36,7 +36,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -yqq miniupnpd-nftables nftables
       - run: go test -c -tags router -o router.test .
       - run: sudo env "PATH=$PATH" scripts/routertest.sh ./router.test
-  windows-program:
+  programs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -47,6 +47,6 @@ jobs:
       - run: scripts/build.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: OneClickMinecraftServer-windows
+          name: OneClickMinecraftServer
           path: dist/
           if-no-files-found: error

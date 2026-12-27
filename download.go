@@ -124,21 +124,23 @@ func (s *stallReader) Close() error {
 }
 
 func fetchJSON(ctx context.Context, what, rawURL string, out any) error {
-	return withRetry(ctx, what, func() error {
-		body, err := openURL(ctx, rawURL)
-		if err != nil {
-			return err
-		}
-		defer body.Close()
-		b, err := io.ReadAll(io.LimitReader(body, 32<<20))
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(b, out); err != nil {
-			return fmt.Errorf("unexpected answer: %w", err)
-		}
-		return nil
-	})
+	return withRetry(ctx, what, func() error { return fetchOnce(ctx, what, rawURL, out) })
+}
+
+func fetchOnce(ctx context.Context, _, rawURL string, out any) error {
+	body, err := openURL(ctx, rawURL)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	b, err := io.ReadAll(io.LimitReader(body, 32<<20))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, out); err != nil {
+		return fmt.Errorf("unexpected answer: %w", err)
+	}
+	return nil
 }
 
 func newHash(algo string) hash.Hash {

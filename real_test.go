@@ -112,8 +112,9 @@ func (r *realTool) boot(extra ...string) *realRun {
 	}
 	f.Close()
 	if r.logs == 1 {
-		fmt.Fprintln(run.in, "y") // the EULA question; later starts must not ask
-		fmt.Fprintln(run.in, "y") // "may this tool open the port?", if asked
+		fmt.Fprintln(run.in, "y")    // the EULA question; later starts must not ask
+		fmt.Fprintln(run.in, "y")    // "may this tool open the port?", or a refused player name
+		fmt.Fprintln(run.in, "jeb_") // the player name
 	}
 	go func() { run.done <- run.cmd.Wait() }()
 	r.t.Cleanup(func() { run.cmd.Process.Kill() })
@@ -184,18 +185,33 @@ func TestRealServer(t *testing.T) {
 	if runtime.GOOS == "windows" && isAdmin() && !strings.Contains(doctor, "Windows Firewall allows this port") {
 		t.Fatal("the firewall rule is missing")
 	}
+	waitFor(t, 30*time.Second, "the owner is on the whitelist", func() bool { return fileHas(a.log, "Added jeb_ to the whitelist") })
 	a.mark(m)
+	if out := r.command("backup"); !strings.Contains(out, "Saved:") {
+		t.Fatal(out)
+	}
+	waitFor(t, 10*time.Second, "saving is on again", func() bool { return fileHas(a.log, "Automatic saving is now enabled") })
+	a.mark(m + "x") // not in the backup
 	if out := r.command("stop"); !strings.Contains(out, "Stopped.") {
 		t.Fatal(out)
 	}
 	a.ended()
 	t.Log("ok: stop command saves")
+	restore := exec.Command(r.bin, "restore", "--dir", r.data)
+	restore.Stdin = strings.NewReader("y\n")
+	if out, err := restore.CombinedOutput(); err != nil || !strings.Contains(string(out), "Restored.") {
+		t.Fatal(string(out), err)
+	}
 
 	b := r.boot("--no-external-test")
 	if fileHas(b.log, "Downloading") {
 		t.Fatal("downloaded again")
 	}
 	b.needMark(m)
+	if fileHas(b.log, "objective(s)", m+"x") {
+		t.Fatal("the restore kept the newer world")
+	}
+	t.Log("ok: a backup made while running can be restored")
 	t.Log("ok: the world survives a restart")
 	b.mark(m + "k")
 	b.cmd.Process.Kill() // no chance to save: the guard must do it
