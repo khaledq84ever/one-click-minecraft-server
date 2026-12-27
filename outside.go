@@ -180,8 +180,9 @@ func testReport(ctx context.Context, r netReport, port int, local pingResult, si
 
 // watchNetwork runs while the server runs. It looks for a changed address, and
 // repeats the outside test until it succeeds, so that a router or firewall
-// change by the user shows up here.
-func watchNetwork(ctx context.Context, w io.Writer, r netReport, port int, every time.Duration, test func(context.Context, netReport) netReport) {
+// change by the user shows up here. Without internet at the start, detect runs
+// again until there is an address.
+func watchNetwork(ctx context.Context, w io.Writer, r netReport, port int, every time.Duration, detect func(context.Context) netReport, test func(context.Context, netReport) netReport) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -189,6 +190,18 @@ func watchNetwork(ctx context.Context, w io.Writer, r netReport, port int, every
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+		if r.kind == kindOffline && detect != nil {
+			if r = detect(ctx); r.kind != kindOffline && test != nil {
+				r = test(ctx, r)
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			if r.kind != kindOffline {
+				fmt.Fprintf(w, "\nThe internet connection works now.\n%s\n\n", r.screen(port))
+			}
+			continue
 		}
 		changed := false
 		now := publicIPs(ctx, "tcp4", ipv4Services)

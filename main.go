@@ -14,7 +14,7 @@ import (
 	"syscall"
 )
 
-var version = "0.5.0-dev"
+var version = "0.6.0-dev"
 
 const usage = `One Click Minecraft Server
 
@@ -24,6 +24,9 @@ Commands:
   start     download what is needed and run the server (default)
   stop      save the world and stop a server running in this folder
   status    show whether the server is running
+  backup    save a copy of the world, also while people play
+  restore   bring a backup back; the world you have now is kept
+  update    back up the world and install the latest Minecraft version
   doctor    find your public IP and explain if friends can reach it; changes nothing
   remove-firewall-rule
             undo the change in Windows Firewall
@@ -40,6 +43,9 @@ type options struct {
 	hideIP     bool
 	noTest     bool
 	openPort   string
+	file       string
+	noUpdate   bool
+	noBackup   bool
 }
 
 func main() {
@@ -120,6 +126,9 @@ func run(ctx context.Context, args []string) error {
 	fs.BoolVar(&o.hideIP, "hide-ip", false, "doctor: hide public addresses, so the output is safe to share")
 	fs.BoolVar(&o.noTest, "no-external-test", false, "do not ask mcstatus.io and mcsrvstat.us to test your public address")
 	fs.StringVar(&o.openPort, "open-port", "", "yes or no: open the port in the home router and in Windows Firewall (default: ask once)")
+	fs.StringVar(&o.file, "file", "", "restore: the backup to use (default: the newest)")
+	fs.BoolVar(&o.noUpdate, "no-update-check", false, "do not look for a newer Minecraft version at the start")
+	fs.BoolVar(&o.noBackup, "no-auto-backup", false, "do not back up the world once a day while the server runs")
 	fs.Usage = func() { fmt.Fprint(fs.Output(), usage); fs.PrintDefaults() }
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -156,6 +165,12 @@ func run(ctx context.Context, args []string) error {
 		return cmdStop(ctx, o)
 	case "status":
 		return cmdStatus(ctx, o)
+	case "backup":
+		return cmdBackup(ctx, o)
+	case "restore":
+		return cmdRestore(ctx, o)
+	case "update":
+		return cmdUpdate(ctx, o)
 	case "remove-firewall-rule":
 		return removeFirewallRule(ctx)
 	case "doctor":

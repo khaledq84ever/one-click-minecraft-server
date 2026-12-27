@@ -64,6 +64,14 @@ func (s *liveServer) handleControl(c net.Conn, token string) {
 	case "stop":
 		fmt.Fprintln(c, "ok")
 		s.requestStop()
+	case "backup":
+		c.SetDeadline(time.Time{}) // a big world takes minutes
+		path, err := s.backup("manual")
+		if err != nil {
+			fmt.Fprintln(c, err)
+			return
+		}
+		fmt.Fprintln(c, "ok", path)
 	case "status":
 		if !s.online.Load() {
 			fmt.Fprintf(c, "STARTING  Minecraft %s, port %d\n", s.cfg.version, s.cfg.port)
@@ -108,7 +116,11 @@ func callControl(dataDir, cmd string) (string, error) {
 		return "", errors.New("the running tool does not answer: " + hint)
 	}
 	defer c.Close()
-	c.SetDeadline(time.Now().Add(15 * time.Second))
+	limit := 15 * time.Second
+	if cmd == "backup" {
+		limit = time.Hour
+	}
+	c.SetDeadline(time.Now().Add(limit))
 	if _, err := fmt.Fprintf(c, "%s %s\n", info.Token, cmd); err != nil {
 		return "", err
 	}

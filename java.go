@@ -97,7 +97,7 @@ func ensureJava(ctx context.Context, javaDir string, major int) (string, error) 
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	if err := extract(archive, tmp); err != nil {
+	if err := extract(archive, tmp, 2<<30); err != nil {
 		return "", fmt.Errorf("cannot unpack Java: %w", err)
 	}
 	bin, err := locateJava(tmp)

@@ -7,10 +7,12 @@ install first: it downloads the server from Mojang and a private copy of Java.
 
 Double-click the file to start your server. [All downloads](https://github.com/khaledq84ever/one-click-minecraft-server/releases/latest)
 
-**Status: in development.** It runs a real server on Windows and Linux, finds your
-public IP, opens the port in your router and in Windows Firewall if you agree, and
-tests from the internet whether friends can reach it. The plan is in
-[PROMPT.md](PROMPT.md), and what has been tested is in [TESTING.md](TESTING.md).
+[اقرأ الشرح بالعربية](README.ar.md)
+
+It runs a real server on Windows, Linux and macOS, finds your public IP, opens the
+port in your router and in Windows Firewall if you agree, tests from the internet
+whether friends can reach it, backs up your world every day, and starts again after a
+crash. What has been tested, and what has not, is in [TESTING.md](TESTING.md).
 
 ## Use it on Windows
 
@@ -24,25 +26,25 @@ tests from the internet whether friends can reach it. The plan is in
 3. Type `y` if you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
 4. Press Enter if the tool may open the port for your friends. Windows then asks for
    permission to change its firewall; choose **Yes**.
-5. When "SERVER IS RUNNING" appears, let yourself in by typing
-   `whitelist add YOUR_NAME`, then join `localhost` in Minecraft.
+5. Type your Minecraft player name, so the server lets you in.
+6. When "SERVER IS RUNNING" appears, join `localhost` in Minecraft. For each friend,
+   type `whitelist add FRIEND_NAME`.
 
 To stop, type `stop`, press Ctrl+C, or close the window. All of them save the world.
 
 If your Windows user name has non-English letters, everything is kept in
 `C:\OneClickMinecraft`, because Java cannot run from such a folder.
 
-## Use it on Linux
-
-With [Go](https://go.dev/dl/) 1.25 or newer:
+## Use it on Linux or macOS
 
 ```bash
-go build -o one-click-minecraft-server .
-./one-click-minecraft-server
+f=OneClickMinecraftServer-linux-x64   # or -linux-arm64, -macos-arm64 (M1 and newer), -macos-x64
+curl -fLO https://github.com/khaledq84ever/one-click-minecraft-server/releases/latest/download/$f
+chmod +x $f
+./$f
 ```
 
-It asks once about the EULA. The whitelist is on by default in Minecraft 26.4.1, so
-type `whitelist add YOUR_NAME` before you join.
+It asks about the EULA, the port and your player name once.
 
 Type `stop` or press Ctrl+C to save and close.
 
@@ -51,13 +53,31 @@ Type `stop` or press Ctrl+C to save and close.
 | `start` | Download what is needed and run the server (default) |
 | `stop` | Save and stop, from another window |
 | `status` | Show whether it is running, and how many players are on |
+| `backup` | Copy the world now, also while people play |
+| `restore` | Bring a backup back. The world you have now is kept in a folder next to it |
+| `update` | Back up the world and install the latest Minecraft |
 | `remove-firewall-rule` | Undo the change in Windows Firewall |
 | `doctor` | Find your public IP and explain the connection. Changes nothing. Add `--hide-ip` before sharing the output |
 
-Options: `--port`, `--ram` (MB), `--dir`, `--accept-eula`, `--no-external-test`.
+Options: `--port`, `--ram` (MB), `--dir`, `--accept-eula`, `--no-external-test`,
+`--no-auto-backup`, `--no-update-check`, and `--file NAME` for `restore`.
 
 Everything is kept in `OneClickMinecraft` in your home folder. Your world is in
-`OneClickMinecraft/server/world`. Later starts keep the same Minecraft version.
+`OneClickMinecraft/server/world`. 
+
+## Backups, updates and crashes
+
+- **Backups** are zip files in `OneClickMinecraft/backups`. One is made every day while
+  the server runs, and the 7 newest of those are kept. Type `backup` in the server
+  window to make one yourself; those are never deleted.
+- **Updates**: when a newer Minecraft is out, the start asks whether to update. No
+  answer within 30 seconds means no. The world is always backed up first, because an
+  older Minecraft cannot open an updated world.
+- **Crashes**: the server starts again by itself, at most 3 times in 10 minutes. If it
+  keeps crashing it stops and names the likely cause, if it knows it.
+
+To remove everything, run `remove-firewall-rule` (Windows), then delete the
+`OneClickMinecraft` folder. **Your world and backups are in it**, so copy them first.
 
 ## Your public IP
 
@@ -106,10 +126,10 @@ Anyone you give the address to knows your home IP. Keep the whitelist on.
 ```bash
 go test ./...                             # offline, a few seconds
 go test -tags real -run Real -v .         # official server, about a minute (see real_test.go)
-scripts/build.sh                          # Windows programs into dist/
+scripts/build.sh                          # all programs into dist/
 ```
 
-GitHub runs the first two on Windows and Linux for every push.
+GitHub runs the first two on Windows, Linux and macOS for every push.
 
 There are no dependencies besides the Go standard library.
 

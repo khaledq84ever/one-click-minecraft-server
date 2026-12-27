@@ -7,12 +7,13 @@ import (
 
 var manifestURL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 
-func latestRelease(ctx context.Context) (state, error) {
+// latestRelease uses fetchJSON, or fetchOnce when nobody should wait for it.
+func latestRelease(ctx context.Context, fetch func(ctx context.Context, what, rawURL string, out any) error) (state, error) {
 	var m struct {
 		Latest   struct{ Release string }
 		Versions []struct{ ID, URL string }
 	}
-	if err := fetchJSON(ctx, "the Minecraft version list", manifestURL, &m); err != nil {
+	if err := fetch(ctx, "the Minecraft version list", manifestURL, &m); err != nil {
 		return state{}, err
 	}
 	for _, v := range m.Versions {
@@ -28,7 +29,7 @@ func latestRelease(ctx context.Context) (state, error) {
 				}
 			}
 		}
-		if err := fetchJSON(ctx, "the Minecraft "+v.ID+" details", v.URL, &d); err != nil {
+		if err := fetch(ctx, "the Minecraft "+v.ID+" details", v.URL, &d); err != nil {
 			return state{}, err
 		}
 		s := d.Downloads.Server

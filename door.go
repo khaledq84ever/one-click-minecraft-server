@@ -99,6 +99,7 @@ type routerDoor struct {
 	undo   func(context.Context) error
 	stop   context.CancelFunc
 	closed bool
+	opened doorState // the result, once it worked
 }
 
 func (d *routerDoor) open(ctx context.Context, r netReport) doorState {
@@ -106,6 +107,9 @@ func (d *routerDoor) open(ctx context.Context, r netReport) doorState {
 	defer d.mu.Unlock()
 	if d.closed || !hasRouter(r) {
 		return doorState{}
+	}
+	if d.opened.open {
+		return d.opened // Minecraft was restarted after a crash
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -136,6 +140,7 @@ func (d *routerDoor) open(ctx context.Context, r netReport) doorState {
 		rctx, d.stop = context.WithCancel(context.Background())
 		go keepOpen(rctx, d.renew, leaseSeconds*time.Second/2)
 	}
+	d.opened = st
 	return st
 }
 

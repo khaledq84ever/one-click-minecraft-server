@@ -69,6 +69,18 @@ func fakeJava(mode, port string) {
 	fmt.Println("[Server thread/INFO]: Done (0.1s)! For help, type \"help\"")
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
+		switch sc.Text() {
+		case "save-all flush":
+			fmt.Println("[00:00:00] [Server thread/INFO]: System chat: Saved the game")
+		case "boom": // as Minecraft does: it saves and ends normally
+			fmt.Println("[00:00:00] [Server thread/ERROR]: Encountered an unexpected exception")
+			fmt.Println("java.lang.OutOfMemoryError: Java heap space")
+			fmt.Println("[00:00:00] [Server thread/INFO]: Saving worlds")
+			os.Exit(0)
+		case "op-stop":
+			fmt.Println("[00:00:00] [Server thread/INFO]: System chat: [Khaled: Stopping the server]")
+			os.Exit(1)
+		}
 		if sc.Text() == "stop" && mode != "hang" {
 			if mode != "nosave" {
 				fmt.Println("[00:00:00] [Server thread/INFO]: Saving worlds")
@@ -256,7 +268,7 @@ func TestLatestRelease(t *testing.T) {
 	defer srv.Close()
 	defer func(u string) { manifestURL = u }(manifestURL)
 	manifestURL = srv.URL + "/m"
-	st, err := latestRelease(context.Background())
+	st, err := latestRelease(context.Background(), fetchJSON)
 	if want := (state{"2", 25, "u", "s", 9}); err != nil || st != want {
 		t.Fatalf("%+v %v", st, err)
 	}
@@ -289,7 +301,7 @@ func TestExtract(t *testing.T) {
 	reg := func(n string) tar.Header { return tar.Header{Name: n, Typeflag: tar.TypeReg} }
 	link := func(n, to string) tar.Header { return tar.Header{Name: n, Typeflag: tar.TypeSymlink, Linkname: to} }
 	dir := t.TempDir()
-	if err := extract(tarGz(t, reg("j/bin/java"), reg("j/legal/a/L"), link("j/legal/b/L", "../a/L")), dir); err != nil {
+	if err := extract(tarGz(t, reg("j/bin/java"), reg("j/legal/a/L"), link("j/legal/b/L", "../a/L")), dir, 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "j/legal/b/L")); err != nil || string(b) != "x" {
@@ -303,7 +315,7 @@ func TestExtract(t *testing.T) {
 		"link abs":  tarGz(t, link("l", "/etc")),
 		"hardlink":  tarGz(t, tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "x"}),
 	} {
-		if extract(a, t.TempDir()) == nil {
+		if extract(a, t.TempDir(), 1<<20) == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -315,7 +327,7 @@ func TestExtract(t *testing.T) {
 		w.Write([]byte("x"))
 		z.Close()
 		f.Close()
-		if err := extract(p, t.TempDir()); (err == nil) != ok {
+		if err := extract(p, t.TempDir(), 1<<20); (err == nil) != ok {
 			t.Errorf("zip %q: %v", name, err)
 		}
 	}
