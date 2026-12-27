@@ -242,18 +242,20 @@ func (s *liveServer) readLog(r io.Reader, ready chan<- struct{}) {
 			}
 			// Minecraft 26.4 prints no "saved" line. A good save is: saving
 			// began, no save error was logged, and Java exited with code 0.
+			// Minecraft 26 puts this before its answers to commands.
+			reply := strings.TrimPrefix(msg, "System chat: ")
 			switch {
 			case msg == "Saving worlds":
 				s.saved.Store(true)
 			case msg == "Stopping server":
 				s.saving.Store(true)
-			case msg == "Stopping the server", strings.HasPrefix(msg, "[") && strings.HasSuffix(msg, ": Stopping the server]"):
+			case reply == "Stopping the server", strings.HasPrefix(reply, "[") && strings.HasSuffix(reply, ": Stopping the server]"):
 				s.asked.Store(true) // "stop" typed here, or by an operator in the game
 			case strings.HasPrefix(msg, "Encountered an unexpected exception"):
 				s.crashed.Store(true)
-			case msg == "Saved the game", strings.HasPrefix(msg, "Unable to save the game"):
+			case reply == "Saved the game", strings.HasPrefix(reply, "Unable to save the game"):
 				select {
-				case s.flushed <- msg == "Saved the game":
+				case s.flushed <- reply == "Saved the game":
 				default:
 				}
 			}

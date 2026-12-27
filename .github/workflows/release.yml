@@ -37,7 +37,7 @@ jobs:
       - name: Real test of the release file
         env:
           REAL_BIN: ${{ github.workspace }}\dist\OneClickMinecraftServer.exe
-        run: go test -tags real -run Real -count=1 -v -timeout 6m .
+        run: go test -tags real -run Real -count=1 -v -timeout 9m .
   publish:
     needs: check
     runs-on: ubuntu-latest

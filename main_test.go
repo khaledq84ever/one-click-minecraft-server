@@ -71,14 +71,14 @@ func fakeJava(mode, port string) {
 	for sc.Scan() {
 		switch sc.Text() {
 		case "save-all flush":
-			fmt.Println("[00:00:00] [Server thread/INFO]: Saved the game")
+			fmt.Println("[00:00:00] [Server thread/INFO]: System chat: Saved the game")
 		case "boom": // as Minecraft does: it saves and ends normally
 			fmt.Println("[00:00:00] [Server thread/ERROR]: Encountered an unexpected exception")
 			fmt.Println("java.lang.OutOfMemoryError: Java heap space")
 			fmt.Println("[00:00:00] [Server thread/INFO]: Saving worlds")
 			os.Exit(0)
 		case "op-stop":
-			fmt.Println("[00:00:00] [Server thread/INFO]: [Khaled: Stopping the server]")
+			fmt.Println("[00:00:00] [Server thread/INFO]: System chat: [Khaled: Stopping the server]")
 			os.Exit(1)
 		}
 		if sc.Text() == "stop" && mode != "hang" {
